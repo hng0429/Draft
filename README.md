@@ -68,3 +68,22 @@ dotnet publish FastClicker/FastClicker.csproj -c Release -r win-x64 --self-conta
 GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니다.
 - `Build FastClicker` → `FastClicker-win-x64` (FastClicker.exe)
 - `Build FastClicker (macOS)` → `FastClicker-macOS` (FastClicker.app zip)
+
+---
+
+# 여행메이트 (Travel itinerary + nearby recommendations web app)
+
+`docs/` 폴더에 있는 모바일 웹앱(PWA)입니다. iPhone·Android·PC 브라우저 어디서나 동작하고, 홈 화면에 추가하면 앱처럼 쓸 수 있습니다.
+
+- 🗓 여행별·날짜별 일정표 (장소 검색, 메모, 완료 체크, 장소 간 거리/도보 시간)
+- 🍽 현재 위치 또는 일정 장소 기준 주변 추천: 음식점·카페·디저트·술집·쇼핑·기념품·마트·관광지 (시간대에 맞는 카테고리 자동 선택)
+- 🧭 길찾기 연결: 카카오맵·네이버지도(한국), Apple 지도, Google 지도
+- 🗺 지도에서 하루 동선 + 추천 장소 보기
+- 💾 데이터는 기기에만 저장, 백업 파일로 내보내기/불러오기, 일정 텍스트 공유
+
+장소 데이터: © OpenStreetMap contributors (Overpass API, Nominatim). API 키가 필요 없습니다.
+
+## 배포 (GitHub Pages)
+1. GitHub 저장소 → **Settings → Pages**
+2. **Source: Deploy from a branch**, Branch: `claude/wonderful-bell-iby5l8`, Folder: `/docs` → **Save**
+3. 1~2분 뒤 `https://hng0429.github.io/Draft/` 에서 접속
