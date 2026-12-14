@@ -32,6 +32,98 @@ function distM(a, b) {
 }
 const fmtDist = (m) => (m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(1)}km`);
 const walkMin = (m) => Math.max(1, Math.round(m / 75));
+// 다음 장소까지의 이동 표기와 예상 시간(분): 2km 이하는 걸음(분당 75m), 그보다 멀면 대중교통·택시 대략치(시속 20km + 대기 10분)
+const legText = (m) => (m < 30 ? '같은 곳' : `${m < 3000 ? `도보 ${walkMin(m)}분` : '이동'} · ${fmtDist(m)}`);
+const moveMin = (m) => (m < 30 ? 0 : m <= 2000 ? walkMin(m) : Math.round(10 + (m / 1000) * 3));
+
+/* ---------- 동선 최적화 ----------
+   장소를 한 번씩 들르는 가장 짧은 순서 (직선 거리 기준).
+   13곳까지는 Held–Karp(비트마스크 동적 계획법)로 정확한 답, 그보다 많으면 가까운 곳 먼저 + 2-opt 로 다듬는다.
+   opts.start: 첫 장소로 고정할 인덱스 · opts.from: 출발점 좌표(현재 위치 등, 순서에 안 들어감) · opts.loop: 출발점으로 돌아오기 */
+function routeMatrix(pts, from) {
+  return { D: pts.map((a) => pts.map((b) => distM(a, b))), d0: from ? pts.map((p) => distM(from, p)) : null };
+}
+function routeCost(order, D, d0, loop) {
+  if (!order.length) return 0;
+  let s = d0 ? d0[order[0]] : 0;
+  for (let k = 1; k < order.length; k++) s += D[order[k - 1]][order[k]];
+  if (loop) s += d0 ? d0[order[order.length - 1]] : D[order[order.length - 1]][order[0]];
+  return s;
+}
+function routeDistance(pts, order, { from = null, loop = false } = {}) {
+  const { D, d0 } = routeMatrix(pts, from);
+  return routeCost(order, D, d0, loop);
+}
+function heldKarp(n, D, d0, start, loop) {
+  const N = 1 << n, INF = Infinity;
+  const dp = new Float64Array(N * n).fill(INF), par = new Int8Array(N * n).fill(-1);
+  for (let j = 0; j < n; j++) if (start == null || j === start) dp[(1 << j) * n + j] = d0 ? d0[j] : 0;
+  for (let m = 1; m < N; m++) {
+    for (let j = 0; j < n; j++) {
+      const v = dp[m * n + j];
+      if (v === INF) continue;
+      for (let k = 0; k < n; k++) {
+        if (m & (1 << k)) continue;
+        const i = (m | (1 << k)) * n + k, c = v + D[j][k];
+        if (c < dp[i]) { dp[i] = c; par[i] = j; }
+      }
+    }
+  }
+  const full = N - 1;
+  let best = INF, last = -1;
+  for (let j = 0; j < n; j++) {
+    let c = dp[full * n + j];
+    if (c === INF) continue;
+    if (loop) c += d0 ? d0[j] : D[j][start];
+    if (c < best) { best = c; last = j; }
+  }
+  const order = [];
+  for (let m = full, j = last; j >= 0;) { order.push(j); const p = par[m * n + j]; m &= ~(1 << j); j = p; }
+  return order.reverse();
+}
+function nearestRoute(n, D, d0, start, loop) {
+  const from = (s) => {
+    const seen = new Array(n).fill(false), o = [s]; seen[s] = true;
+    for (let k = 1; k < n; k++) {
+      const j = o[k - 1]; let b = -1;
+      for (let i = 0; i < n; i++) if (!seen[i] && (b < 0 || D[j][i] < D[j][b])) b = i;
+      seen[b] = true; o.push(b);
+    }
+    return o;
+  };
+  if (start != null) return from(start);
+  let best = null, bc = Infinity;
+  for (let s = 0; s < n; s++) { const o = from(s), c = routeCost(o, D, d0, loop); if (c < bc) { bc = c; best = o; } }
+  return best;
+}
+function twoOpt(order, D, d0, fixedFirst, loop) {
+  let o = order.slice(), cur = routeCost(o, D, d0, loop);
+  for (let pass = 0, better = true; better && pass < 100; pass++) {
+    better = false;
+    for (let i = fixedFirst ? 1 : 0; i < o.length - 1; i++) {
+      for (let k = i + 1; k < o.length; k++) {
+        const c = o.slice(0, i).concat(o.slice(i, k + 1).reverse(), o.slice(k + 1));
+        const cc = routeCost(c, D, d0, loop);
+        if (cc < cur - 0.01) { o = c; cur = cc; better = true; }
+      }
+    }
+  }
+  return o;
+}
+function planRoute(pts, { start = null, from = null, loop = false } = {}) {
+  const n = pts.length;
+  const { D, d0 } = routeMatrix(pts, from);
+  if (from) start = null;
+  else if (loop && start == null) start = 0;   // 한 바퀴 도는 길은 어디서 시작해도 같다 → 지금 첫 장소부터
+  const keep = [...Array(n).keys()];
+  if (n <= 2 && !from && !loop) return { order: keep, dist: routeCost(keep, D, d0, loop) };
+  const order = n <= 13 ? heldKarp(n, D, d0, start, loop) : twoOpt(nearestRoute(n, D, d0, start, loop), D, d0, start != null, loop);
+  const dist = routeCost(order, D, d0, loop);
+  // 지금 순서가 같은 거리라면 굳이 바꾸지 않는다
+  const keepOk = start == null || keep[0] === start;
+  if (keepOk && routeCost(keep, D, d0, loop) <= dist + 1) return { order: keep, dist: routeCost(keep, D, d0, loop) };
+  return { order, dist };
+}
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;

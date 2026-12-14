@@ -43,6 +43,8 @@ const P = {
   'plus.square': '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
   'chevron.right': '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
   'chevron.left': '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
+  route: '<circle cx="6" cy="5.5" r="2.3"/><circle cx="18" cy="18.5" r="2.3"/><path d="M8.3 5.5H16a3.5 3.5 0 0 1 0 7H8a3.5 3.5 0 0 0 0 7h7.7"/>',
+  flag: '<path d="M5.5 21V4.5M5.5 4.5h11l-2.2 4 2.2 4h-11"/>',
   'square.stack': '<rect x="3.5" y="8" width="17" height="12.5" rx="3"/><path d="M6 5h12M8.5 2.5h7"/>',
   'chevron.down': '<path d="m5.5 9 6.5 6.5L18.5 9"/>',
   'chevron.updown': '<path d="m7.5 9.5 4.5-4.5 4.5 4.5M7.5 14.5l4.5 4.5 4.5-4.5"/>',
@@ -110,7 +112,7 @@ const CATS = {
 };
 
 const ui = {
-  view: 'home', tab: 'plan', day: null,
+  view: 'home', tab: 'plan', day: null, mapAll: false, mapSel: null, routeUndo: null,
   origin: 'gps', cat: null, radius: 1000, sort: 'rec',
   results: [], originPt: null, gps: null, status: '', searched: false, focus: null,
 };
@@ -415,11 +417,21 @@ function switchTab(tab) {
   $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + tab));
   $$('#tabbar [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   $('#tabbar').style.setProperty('--i', TABS.findIndex(([k]) => k === tab));
+  // 지도 탭은 내비 바를 숨긴다: 그리기 전에 레이아웃부터 바꿔야 지도의 화면 맞춤이 어긋나지 않는다
+  document.body.classList.toggle('map-mode', tab === 'map');
+  $('#navbar').hidden = tab === 'map';
   window.scrollTo(0, 0);
   if (tab === 'plan') renderPlan();
   if (tab === 'near') renderNear();
   if (tab === 'map') renderMap();
-  if (tab === 'tickets') renderTickets();
+  if (tab === 'tickets') {
+    renderTickets();
+    // 여행 중이면 오늘 쓸 티켓이 바로 보이게
+    const td = $('#tk-today');
+    if (td && td.previousElementSibling && td.previousElementSibling.classList.contains('list')) {
+      window.scrollTo(0, td.getBoundingClientRect().top + window.scrollY - $('#navbar').offsetHeight - 6);
+    }
+  }
   renderNav();
 }
 // 지금 보이는 화면 전체를 다시 그린다: 여행 목록(홈) 또는 여행 안의 현재 탭
@@ -718,7 +730,7 @@ $('#tab-home').addEventListener('click', (e) => {
 /* ---------- 화면 이동: 여행 목록 ↔ 여행 ----------
    브라우저 방문 기록과 맞춰 Android 뒤로 버튼·Safari 가장자리 스와이프로도 목록에 돌아온다.
    전환은 View Transitions(지원 브라우저)로 iOS 내비게이션처럼 밀어 넣고 되돌린다. */
-function resetTripUI() { ui.day = null; ui.origin = 'gps'; ui.results = []; ui.searched = false; ui.status = ''; ui.focus = null; }
+function resetTripUI() { ui.day = null; ui.origin = 'gps'; ui.results = []; ui.searched = false; ui.status = ''; ui.focus = null; ui.mapAll = false; ui.mapSel = null; ui.routeUndo = null; }
 function selectTrip(id) { if (state.cur !== id) { state.cur = id; resetTripUI(); save(); } }
 function remember() { try { sessionStorage.setItem('tripmate.view', ui.view === 'trip' ? state.cur || '' : ''); } catch { /* 사생활 보호 모드 */ } }
 function go(view, dir, animate = true) {
@@ -845,6 +857,9 @@ function renderPlan() {
   const arrivals = ui.day === 'other' ? [] : t.items.filter((x) => x.flight && x.flight.arrDate === ui.day && x.date !== ui.day);
   const entries = [...items.map((x) => ({ x, time: x.time })), ...arrivals.map((x) => ({ x, time: x.flight.arr, arr: true }))]
     .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+  // 번호 = 지도 핀 번호 (dayStops)
+  const stops = dayStops(t, ui.day), color = dayColor(t, ui.day);
+  const nums = new Map(stops.filter((s) => s.n).map((s) => [s.x.id, s.n]));
   let prev = null;
   const rows = entries.map(({ x, arr }) => {
     if (x.flight) {
@@ -862,7 +877,7 @@ function renderPlan() {
     return `<button class="row item${x.done ? ' done' : ''}" data-item="${esc(x.id)}">
       <span class="tm">${tm ? `<small>${tm.ap}</small><b>${tm.hm}</b>` : '<small>시간</small><b>미정</b>'}</span>
       <span class="c">
-        <span class="t">${x.done ? icon('checkmark.circle.fill', 'ok') : ''}${esc(x.title)}${tkBadge(x)}</span>
+        <span class="t">${nums.has(x.id) ? `<span class="no" style="--c:${color}" aria-label="${nums.get(x.id)}번">${nums.get(x.id)}</span>` : x.done ? icon('checkmark.circle.fill', 'ok') : ''}${esc(x.title)}${x.done && nums.has(x.id) ? icon('checkmark.circle.fill', 'ok') : ''}${tkBadge(x)}</span>
         ${x.place ? `<span class="s">${icon('mappin')}<span>${esc(x.place.name)}</span></span>` : ''}
         ${x.memo ? `<span class="m">${esc(x.memo.split('\n')[0])}</span>` : ''}
         ${walk ? `<span class="w">${icon('figure.walk')}${walk}</span>` : ''}
@@ -872,6 +887,18 @@ function renderPlan() {
   }).join('');
 
   const di = days.indexOf(ui.day);
+  // 동선 요약: 장소 수 · 총 이동 거리 · 지도 · 동선 추천 · 되돌리기
+  const places = stops.filter((s) => s.n).length, total = stopsDist(stops);
+  const undo = ui.routeUndo && ui.routeUndo.tripId === t.id && ui.routeUndo.day === ui.day;
+  const routeBar = places >= 2 || undo ? `<div class="list route">
+      <div class="row route-bar">
+        <span class="rb-ic" style="--c:${color}">${icon('route')}</span>
+        <span class="c"><b>장소 ${places}곳${total >= 30 ? ` · 이동 ${fmtDist(total)}` : ''}</b><small>번호는 지도에 찍히는 방문 순서예요</small></span>
+        <button class="btn tinted sm" data-a="route-map">${icon('map')}지도</button>
+      </div>
+      ${canOptimize(t, ui.day) ? `<button class="row tint" data-a="optimize">${icon('sparkles', 'lead')}<span class="c"><span>동선 추천</span><small>이동 거리가 가장 짧은 순서로 정리해요</small></span>${icon('chevron.right', 'chev')}</button>` : ''}
+      ${undo ? `<button class="row tint" data-a="route-undo">${icon('arrow.uturn', 'lead')}동선 추천 전 순서로 되돌리기</button>` : ''}
+    </div>` : '';
   el.innerHTML = `
     <div class="lt">
       <button class="lt-btn" data-a="trip-menu" aria-haspopup="menu"><span>${esc(t.name)}</span>${icon('chevron.down')}</button>
@@ -883,6 +910,7 @@ function renderPlan() {
       <span class="h">${ui.day === 'other' ? '기간 외 일정' : `Day ${di + 1}`}</span>
       <span class="s">${ui.day === 'other' ? '여행 기간 밖의 날짜' : fmtLongDate(ui.day)}</span>
     </div>
+    ${routeBar}
     <div class="list">${rows}<button class="row add" data-a="add">${icon('plus.circle.fill')}일정 추가</button><button class="row add" data-a="add-flight">${icon('airplane')}항공편 추가</button></div>
     ${entries.length ? '' : '<p class="section-foot">이 날은 아직 일정이 없어요. 일정이나 항공편을 추가하거나 Claude로 일정을 채워 보세요.</p>'}`;
   const sel = el.querySelector('.day.sel');
@@ -902,6 +930,9 @@ $('#tab-plan').addEventListener('click', (e) => {
     case 'gate': { const x = findItem(b.dataset.id); if (x) gateSheet(x); break; }
     case 'boarding': { const tk = TK.forItem(b.dataset.id)[0]; if (tk) openViewer(tk.id); break; }
     case 'trip-menu': tripMenu(b); break;
+    case 'optimize': optimizeSheet(ui.day); break;
+    case 'route-undo': undoRoute(); break;
+    case 'route-map': ui.mapAll = false; ui.mapSel = null; switchTab('map'); break;
   }
 });
 
@@ -1596,8 +1627,190 @@ function openPlace(r) {
   });
 }
 
-/* ---------- 지도 탭 ---------- */
-let map, layers, mapBounds = [];
+/* ---------- 동선: 번호 · 이동 · 추천 ----------
+   일정 목록의 번호, 지도 핀 번호, 카드 번호는 모두 dayStops 하나에서 나온다. */
+// 날짜별 색: 흰 숫자가 올라가도 4.5:1 이상
+const DAY_COLORS = ['#0062CE', '#C2410C', '#1E7B34', '#8E44AD', '#C2185B', '#0E7490', '#5B3CC4', '#975A00'];
+function dayColor(t, day) {
+  const i = day === 'other' ? -1 : dayIndex(t, day);
+  return i >= 0 ? DAY_COLORS[i % DAY_COLORS.length] : '#636366';
+}
+// 하루 동선: 장소가 있는 일정을 시간순으로. 항공편이 아닌 장소에 1부터 번호.
+// 전날 떠나 이 날 도착하는 항공편은 도착 공항을 출발점으로 넣는다.
+function dayStops(t, day) {
+  const days = tripDays(t);
+  const own = (day === 'other' ? t.items.filter((x) => !days.includes(x.date)) : t.items.filter((x) => x.date === day)).filter((x) => x.place);
+  const list = own.map((x) => ({ x, arr: false, key: x.time || '99:99' }));
+  if (day !== 'other') {
+    t.items.filter((x) => x.flight && x.flight.arrDate === day && x.date !== day && arrivalPoint(x.flight))
+      .forEach((x) => list.push({ x, arr: true, key: x.flight.arr || '00:00' }));
+  }
+  list.sort((a, b) => a.key.localeCompare(b.key));   // 같은 시각·시간 미정은 넣은 순서 그대로 (안정 정렬)
+  let n = 0;
+  const stops = list.map(({ x, arr }) => {
+    const f = x.flight;
+    const pt = arr ? arrivalPoint(f) : x.place;
+    // 항공편은 같은 날 도착하면 도착 공항에서 다시 출발, 다음 날 도착이면 이 날 동선은 여기서 끝
+    const out = !f ? x.place : arr ? pt : (f.arrDate && f.arrDate !== x.date ? null : arrivalPoint(f));
+    return { x, arr, n: f ? 0 : ++n, pt, out, to: null };
+  });
+  stops.forEach((s, k) => { const nx = stops[k + 1]; if (nx && s.out) s.to = distM(s.out, nx.pt); });
+  return stops;
+}
+const stopsDist = (stops) => stops.reduce((m, s) => m + (s.to || 0), 0);
+// 순서를 바꿀 수 있는 장소: 시간 미정 장소들. 시간이 정해진 일정이 있으면 그중 마지막 것 다음부터 이어 간다.
+function routeSet(t, day) {
+  const places = dayStops(t, day).filter((s) => s.n).map((s) => s.x);
+  const timed = places.filter((x) => x.time);
+  return { places, free: timed.length ? places.filter((x) => !x.time) : places, anchor: timed.length ? timed[timed.length - 1] : null };
+}
+function canOptimize(t, day) { const r = routeSet(t, day); return r.free.length >= 3 || (!!r.anchor && r.free.length >= 2); }
+
+// 추천 전/후를 한눈에: 장소 좌표를 작은 그림으로 (회색 점선 = 지금, 색 실선 = 추천)
+function routeSVG(pts, order, { from = null, loop = false, color = '#0062CE' } = {}) {
+  const all = from ? [...pts, from] : pts;
+  const lat0 = all.reduce((v, p) => v + p.lat, 0) / all.length, kx = Math.cos((lat0 * Math.PI) / 180);
+  const X = all.map((p) => p.lon * kx), Y = all.map((p) => -p.lat);
+  const minX = Math.min(...X), minY = Math.min(...Y), dx = Math.max(...X) - minX || 1e-6, dy = Math.max(...Y) - minY || 1e-6;
+  const W = 340, H = 170, pad = 20, sc = Math.min((W - pad * 2) / dx, (H - pad * 2) / dy);
+  const ox = (W - dx * sc) / 2, oy = (H - dy * sc) / 2;
+  const S = (p) => [ox + (p.lon * kx - minX) * sc, oy + (-p.lat - minY) * sc].map((v) => v.toFixed(1));
+  const path = (ord) => {
+    const ps = ord.map((i) => pts[i]);
+    if (from) ps.unshift(from);
+    if (loop) ps.push(from || ps[0]);
+    return ps.map((p, i) => `${i ? 'L' : 'M'}${S(p).join(' ')}`).join('');
+  };
+  const keep = pts.map((_, i) => i);
+  const dots = order.map((i, k) => { const [x, y] = S(pts[i]); return `<g><circle cx="${x}" cy="${y}" r="10" fill="${color}" stroke="#fff" stroke-width="2"/><text x="${x}" y="${y}" dy="3.6" text-anchor="middle">${k + 1}</text></g>`; }).join('');
+  const o = from ? (() => { const [x, y] = S(from); return `<rect x="${x - 6}" y="${y - 6}" width="12" height="12" rx="3" fill="var(--label)" stroke="#fff" stroke-width="2"/>`; })() : '';
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="추천 동선 그림"><path d="${path(keep)}" class="cur"/><path d="${path(order)}" class="rec" style="stroke:${color}"/>${o}${dots}</svg>`;
+}
+
+const round5 = (m) => Math.ceil(m / 5) * 5;
+function optimizeSheet(day = ui.day) {
+  const t = trip();
+  if (!t) return;
+  const { places, free: R, anchor } = routeSet(t, day);
+  if (!(R.length >= 3 || (anchor && R.length >= 2))) {
+    toast(anchor ? '시간 미정 장소가 2곳 이상일 때 추천할 수 있어요' : '장소가 3곳 이상일 때 추천할 수 있어요', 'err');
+    return;
+  }
+  const di = dayIndex(t, day), color = dayColor(t, day);
+  const base = places.length - R.length;   // 시간이 정해진 장소 다음 번호부터
+  const oldNo = new Map(places.map((x, i) => [x.id, i + 1]));
+  const pts = R.map((x) => x.place), keep = R.map((_, i) => i);
+  const st = { start: anchor ? 'anchor' : 'auto', loop: false, times: false, t0: '', stay: 60, gps: null, busy: false };
+  const startOpts = anchor ? [['anchor', '마지막 일정 다음'], ['gps', '현재 위치']] : [['auto', '자동'], ['first', '지금 1번부터'], ['gps', '현재 위치']];
+  const optsOf = () => (st.start === 'first' ? { start: 0, loop: st.loop } : st.start === 'gps' ? { from: st.gps, loop: st.loop }
+    : st.start === 'anchor' ? { from: anchor.place, loop: st.loop } : { loop: st.loop });
+  const compute = () => {
+    const o = optsOf(), res = planRoute(pts, o), cur = routeDistance(pts, keep, o);
+    const seq = res.order.map((i) => R[i]);
+    const origin = o.from || null;
+    let t0 = st.t0;
+    if (!t0) t0 = anchor ? fromMin(Math.min(1435, toMin(anchor.time) + st.stay + round5(moveMin(distM(anchor.place, seq[0].place))))) : '10:00';
+    let m = toMin(t0);
+    const times = seq.map((x, k) => { if (k) m += st.stay + round5(moveMin(distM(seq[k - 1].place, x.place))); return m < 1440 ? fromMin(m) : null; });
+    return { o, res, cur, seq, origin, t0, times, changed: res.order.some((v, i) => v !== i) };
+  };
+  const render = () => {
+    const c = compute();
+    const saved = c.cur - c.res.dist, pct = c.cur > 0 ? Math.round((saved / c.cur) * 100) : 0;
+    const rows = c.seq.map((x, k) => {
+      const prev = k ? c.seq[k - 1].place : c.origin;
+      const d = prev ? distM(prev, x.place) : null;
+      const from = k ? '' : st.start === 'gps' ? '현재 위치에서 ' : anchor ? `${anchor.title}에서 ` : '';
+      const nn = base + k + 1, on = oldNo.get(x.id);
+      const tm = st.times && c.times[k] ? fmtTime(c.times[k]) : null;
+      return `<div class="row opt-row">
+        <span class="no lg" style="--c:${color}">${nn}</span>
+        <span class="c"><span class="t">${esc(x.title)}</span><small>${d != null ? esc(from + legText(d)) : '출발'}${on !== nn ? ` · <span class="was">기존 ${on}번</span>` : ''}</small></span>
+        ${tm ? `<span class="aside">${tm.ap} ${tm.hm}</span>` : ''}
+      </div>`;
+    }).join('');
+    const back = st.loop ? (() => { const end = c.origin || c.seq[0].place, d = distM(c.seq[c.seq.length - 1].place, end); return `<div class="row opt-row"><span class="no lg back">${icon('arrow.uturn')}</span><span class="c"><span class="t">${st.start === 'gps' ? '현재 위치' : anchor ? esc(anchor.title) : esc(c.seq[0].title)}로 돌아오기</span><small>${esc(legText(d))}</small></span></div>`; })() : '';
+    $('#opt-box').innerHTML = `
+      <div class="opt-map">${routeSVG(pts, c.res.order, { from: c.origin, loop: st.loop, color })}</div>
+      <div class="opt-sum">
+        <div><small>지금 순서</small><b>${fmtDist(c.cur)}</b></div>${icon('chevron.right', 'arr')}
+        <div class="rec"><small>추천 순서</small><b style="color:${color}">${fmtDist(c.res.dist)}</b></div>
+        <span class="save${saved >= 50 ? '' : ' same'}">${saved >= 50 ? `${fmtDist(saved)} 짧아요${pct ? ` (${pct}%)` : ''}` : '지금 순서가 가장 짧아요'}</span>
+      </div>
+      <div class="section-head">출발</div>
+      <div class="list">
+        <div class="row seg-cell" id="opt-start">${segHTML(startOpts, st.start)}</div>
+        <label class="row kv"><span>${st.start === 'gps' ? '현재 위치로' : anchor ? '마지막 일정 장소로' : '출발한 곳으로'} 돌아오기</span><span class="switch"><input type="checkbox" id="opt-loop" ${st.loop ? 'checked' : ''}><i aria-hidden="true"></i></span></label>
+      </div>
+      ${st.busy ? `<div class="loading">${spinner()}현재 위치 확인 중…</div>` : ''}
+      <div class="section-head">추천 순서</div>
+      <div class="list">${rows}${back}</div>
+      <div class="list">
+        <label class="row kv"><span>예상 시간도 넣기</span><span class="switch"><input type="checkbox" id="opt-times" ${st.times ? 'checked' : ''}><i aria-hidden="true"></i></span></label>
+        ${st.times ? `<label class="row kv"><span>첫 장소 도착</span><input type="time" class="pill-input" id="opt-t0" value="${c.t0}"></label>
+          <div class="row kv stay"><span>장소마다 머무는 시간</span></div>
+          <div class="row seg-cell" id="opt-stay">${segHTML([[30, '30분'], [60, '1시간'], [90, '1시간 30분'], [120, '2시간']], st.stay)}</div>` : ''}
+      </div>
+      <p class="section-foot">${anchor ? `시간이 정해진 일정 ${base}곳은 그대로 두고, 시간 미정 장소 ${R.length}곳의 순서만 정해요. ` : ''}직선 거리로 계산한 추천이라 실제 길·교통편에 따라 달라질 수 있어요.${st.times ? ' 이동 시간은 2km까지 걸어서, 그보다 멀면 대중교통으로 어림해요.' : ''}</p>`;
+    $('#opt-go').disabled = !c.changed && !st.times;
+  };
+  openSheet({
+    title: `동선 추천 · ${di >= 0 ? `Day ${di + 1}` : '기간 외'}`,
+    left: cancelBtn(),
+    right: '<button class="nav-btn strong" id="opt-go">적용</button>',
+    large: true,
+    body: '<div id="opt-box"></div>',
+    onMount: (body) => {
+      render();
+      body.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-v]');
+        if (!b) return;
+        if (b.closest('#opt-stay')) { st.stay = Number(b.dataset.v); haptic(); render(); return; }
+        if (!b.closest('#opt-start')) return;
+        const v = b.dataset.v;
+        if (v === 'gps' && !st.gps) {
+          st.busy = true; render();
+          try { st.gps = await getGPS(); } catch (err) { st.busy = false; render(); toast(err.message, 'err'); return; }
+          st.busy = false;
+        }
+        st.start = v; haptic(); render();
+      });
+      body.addEventListener('change', (e) => {
+        if (e.target.id === 'opt-loop') { st.loop = e.target.checked; render(); }
+        if (e.target.id === 'opt-times') { st.times = e.target.checked; render(); }
+        if (e.target.id === 'opt-t0' && e.target.value) { st.t0 = e.target.value; render(); }
+      });
+      $('#opt-go').onclick = () => {
+        const c = compute();
+        // 되돌리기용: 전체 순서와 바꾸는 장소들의 원래 시간
+        ui.routeUndo = { tripId: t.id, day, ids: t.items.map((x) => x.id), times: Object.fromEntries(R.map((x) => [x.id, x.time || ''])) };
+        const pos = R.map((x) => t.items.indexOf(x)).sort((a, b) => a - b);
+        pos.forEach((p, k) => { t.items[p] = c.seq[k]; });
+        if (st.times) c.seq.forEach((x, k) => { if (c.times[k]) x.time = c.times[k]; });
+        ui.mapSel = null;
+        save(); closeSheet(); refreshView();
+        const saved = c.cur - c.res.dist;
+        toast(saved >= 50 ? `추천 동선으로 바꿨어요 · ${fmtDist(saved)} 줄었어요` : '추천 동선으로 정리했어요');
+      };
+    },
+  });
+}
+function undoRoute() {
+  const u = ui.routeUndo, t = trip();
+  if (!u || !t || u.tripId !== t.id) return;
+  const byId = new Map(t.items.map((x) => [x.id, x]));
+  const back = u.ids.map((id) => byId.get(id)).filter(Boolean);
+  t.items = [...back, ...t.items.filter((x) => !u.ids.includes(x.id))];
+  Object.entries(u.times).forEach(([id, tm]) => { const x = byId.get(id); if (x) x.time = tm; });
+  ui.routeUndo = null; ui.mapSel = null;
+  save(); refreshView();
+  toast('원래 순서로 되돌렸어요');
+}
+
+/* ---------- 지도 탭 ----------
+   하루 동선: 번호 핀(= 일정 목록의 번호)을 시간순으로 잇고, 아래 카드 줄에 같은 번호의 일정과 다음 장소까지의 이동을 보여 준다.
+   카드를 넘기면 핀이 따라 강조되고, 핀을 누르면 카드가 따라온다. ‘전체 일정’은 날짜별 색으로 모든 날의 동선을 겹쳐 보여 준다. */
+let map, layers, mapBounds = [], flightBounds = [], stopMarkers = {}, rpGuard = 0;
 function ensureMap() {
   if (map) return;
   map = L.map('map', { zoomControl: false, attributionControl: true }).setView([37.5665, 126.978], 12);
@@ -1605,68 +1818,177 @@ function ensureMap() {
     maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
   map.attributionControl.setPrefix(false);
-  layers = { plan: L.layerGroup().addTo(map), res: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
+  layers = { route: L.layerGroup().addTo(map), plan: L.layerGroup().addTo(map), res: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
   $('#map-me').innerHTML = icon('location');
   $('#map-fit').innerHTML = icon('scope');
 }
 const pinIcon = (html, style = '', cls = '', size = 30) => L.divIcon({
   html: `<div class="pin ${cls}" style="${style}">${html}</div>`, className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
 });
+// 지도 위아래를 가리는 버튼·카드 줄을 피해서 맞춘다
+function mapPad() {
+  // 핀 반지름(약 16px)만큼 더 띄워서 핀이 위쪽 버튼·아래 카드에 걸치지 않게
+  const top = $('.map-top').getBoundingClientRect().bottom + 24;
+  const P = $('#route-panel');
+  const ref = !P.hidden && P.offsetHeight ? P.getBoundingClientRect().top : $('#tabbar').getBoundingClientRect().top;
+  return { paddingTopLeft: [36, Math.max(60, top)], paddingBottomRight: [36, Math.max(40, innerHeight - ref + 28)] };
+}
 function fitMap() {
-  if (mapBounds.length === 1) map.setView(mapBounds[0], 16);
-  else if (mapBounds.length > 1) map.fitBounds(mapBounds, { padding: [60, 40], maxZoom: 17 });
+  if (mapBounds.length) map.fitBounds(mapBounds.length === 1 ? [mapBounds[0], mapBounds[0]] : mapBounds, { ...mapPad(), maxZoom: mapBounds.length === 1 ? 16 : 17 });
   else if (ui.gps) map.setView([ui.gps.lat, ui.gps.lon], 15);
+}
+// 하루의 동선 그리기. sel=true 이면 카드와 연결해 고를 수 있게 마커를 기억한다
+function drawDay(t, day, color, sel) {
+  const stops = dayStops(t, day);
+  stops.forEach((s, k) => {
+    const x = s.x, id = stopId(s);
+    const label = s.n ? String(s.n) : icon('airplane');
+    const style = `--c:${s.arr ? '#5856D6' : color}`;
+    const ll = [s.pt.lat, s.pt.lon];
+    // 화면 맞춤은 장소 위주로: 멀리 있는 출발 공항까지 넣으면 장소들이 한 점으로 뭉친다
+    (s.n ? mapBounds : flightBounds).push(ll);
+    const z = s.n ? 600 + k : 500;
+    const m = L.marker(ll, { icon: pinIcon(label, style), title: s.arr ? `${apName(x.flight.to)} 도착` : x.title, zIndexOffset: z, keyboard: false })
+      .on('click', () => { if (sel) selectStop(id); else { ui.mapAll = false; ui.day = day; ui.mapSel = id; renderMap(); } })
+      .addTo(layers.plan);
+    if (sel) stopMarkers[id] = { m, label, style, z, s };
+    // 같은 날 도착하는 항공편: 도착 공항 핀 (보라)
+    if (x.flight && !s.arr && s.out) {
+      flightBounds.push([s.out.lat, s.out.lon]);
+      L.marker([s.out.lat, s.out.lon], { icon: pinIcon(icon('airplane'), '--c:#5856D6'), title: `${apName(x.flight.to)} 도착`, zIndexOffset: 400, keyboard: false })
+        .on('click', () => (sel ? selectStop(id) : null)).addTo(layers.plan);
+    }
+    // 다음 장소까지의 선 + 가운데 방향 화살표
+    const nx = stops[k + 1];
+    if (!nx || !s.out) return;
+    const a = [s.out.lat, s.out.lon], b = [nx.pt.lat, nx.pt.lon];
+    if (s.to < 15) return;
+    L.polyline([a, b], { color: '#fff', weight: 8, opacity: 0.85, lineCap: 'round', interactive: false }).addTo(layers.route);
+    L.polyline([a, b], { color, weight: 4.5, opacity: 0.95, lineCap: 'round', interactive: false }).addTo(layers.route);
+    if (s.to > 150) {
+      const p1 = map.project(a, 10), p2 = map.project(b, 10);
+      const deg = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+      L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { interactive: false, keyboard: false,
+        icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="leg-arrow" style="--c:${color};transform:rotate(${deg.toFixed(1)}deg)"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></div>` }) }).addTo(layers.route);
+    }
+  });
+  return stops;
+}
+const stopId = (s) => (s.arr ? `${s.x.id}:arr` : s.x.id);
+function stopCard(s, next, color) {
+  const x = s.x, f = x.flight, tm = fmtTime(s.arr ? f.arr : x.time);
+  const when = tm ? `${tm.ap} ${tm.hm}` : '시간 미정';
+  const title = s.arr ? `${apName(f.to)} 도착` : f ? `${f.no} ${apName(f.from)} → ${apName(f.to)}` : x.title;
+  const sub = s.arr ? `${f.no} · ${fmtDate(x.date)} 출발한 편` : f ? `${when} 출발${depTerm(f) ? ` · ${apName(f.from)} ${depTerm(f)}` : ''}` : x.place.name !== x.title ? x.place.name : '';
+  const leg = !next ? (f && !s.arr && !s.out ? '도착은 다음 날이에요' : '이 날의 마지막 장소')
+    : s.to == null ? '' : `${next.n ? `${next.n}번` : '다음'}까지 ${legText(s.to)}`;
+  return `<button class="rc${ui.mapSel === stopId(s) ? ' sel' : ''}" data-stop="${esc(stopId(s))}">
+    <span class="rc-top"><span class="no lg" style="--c:${s.arr ? '#5856D6' : color}">${s.n || icon('airplane')}</span><small>${esc(s.arr ? (tm ? `${tm.ap} ${tm.hm} 도착` : '도착') : f ? '항공편' : when)}</small>${x.done ? icon('checkmark.circle.fill', 'ok') : ''}</span>
+    <b>${esc(title)}</b>
+    ${sub ? `<span class="rc-sub">${esc(sub)}</span>` : ''}
+    ${leg ? `<span class="rc-leg">${next ? icon('figure.walk') : icon('flag')}<span>${esc(leg)}</span></span>` : ''}
+  </button>`;
 }
 function renderMap() {
   ensureMap();
   setTimeout(() => map.invalidateSize(), 60);
   Object.values(layers).forEach((l) => l.clearLayers());
   const t = trip();
-  mapBounds = [];
-  const markers = {};
-  const dayBtn = $('#map-day');
-  if (t && ui.day) {
+  mapBounds = []; flightBounds = []; stopMarkers = {};
+  const dayBtn = $('#map-day'), P = $('#route-panel');
+  P.hidden = true; P.innerHTML = '';
+  if (t && ui.mapAll) {
     const days = tripDays(t);
-    const items = (ui.day === 'other' ? t.items.filter((x) => !days.includes(x.date)) : t.items.filter((x) => x.date === ui.day)).filter((x) => x.place).sort(sortItems);
-    const di = days.indexOf(ui.day);
+    dayBtn.innerHTML = `${icon('calendar')}<span>전체 일정 · ${days.length}일</span>${icon('chevron.down', 'sm')}`;
+    dayBtn.hidden = false;
+    const chips = days.map((d, i) => {
+      const n = drawDay(t, d, dayColor(t, d), false).filter((s) => s.n).length;
+      return n ? `<button class="rp-day" data-day="${d}"><i style="--c:${dayColor(t, d)}"></i><span>Day ${i + 1}</span><small>${n}곳</small></button>` : '';
+    }).join('');
+    P.innerHTML = `<div class="rp-head"><span class="rp-sum glass">날짜를 누르면 그날 동선만 보여요</span></div><div class="rp-days">${chips || '<span class="rp-sum glass">지도에 표시할 장소가 없어요</span>'}</div>`;
+    P.hidden = false;
+  } else if (t && ui.day) {
+    const days = tripDays(t);
+    const di = days.indexOf(ui.day), color = dayColor(t, ui.day);
     dayBtn.innerHTML = `${icon('calendar')}<span>${di >= 0 ? `Day ${di + 1} · ${fmtDate(ui.day)}` : '기간 외 일정'}</span>${icon('chevron.down', 'sm')}`;
     dayBtn.hidden = false;
-    // 동선은 항공편에서 끊는다: 출발 공항까지 한 줄, 도착 공항부터 새 줄
-    const lines = [[]];
-    let n = 0;
-    items.forEach((x) => {
-      const ll = [x.place.lat, x.place.lon];
-      lines[lines.length - 1].push(ll); mapBounds.push(ll);
-      L.marker(ll, { icon: pinIcon(x.flight ? icon('airplane') : String(++n)), title: x.title, zIndexOffset: 500 }).on('click', () => openItemDetail(x)).addTo(layers.plan);
-      if (x.flight) {
-        const a = arrivalPoint(x.flight);
-        lines.push(a ? [[a.lat, a.lon]] : []);
-        if (a) {
-          mapBounds.push([a.lat, a.lon]);
-          L.marker([a.lat, a.lon], { icon: pinIcon(icon('airplane'), '--c:#5856D6'), title: `${apName(x.flight.to)} 도착`, zIndexOffset: 400 }).on('click', () => openItemDetail(x)).addTo(layers.plan);
-        }
-      }
-    });
-    lines.filter((l) => l.length > 1).forEach((l) => L.polyline(l, { color: '#007AFF', weight: 4, opacity: 0.75, dashArray: '1 9', lineCap: 'round' }).addTo(layers.plan));
+    const stops = drawDay(t, ui.day, color, true);
+    const places = stops.filter((s) => s.n).length, total = stopsDist(stops);
+    P.innerHTML = `<div class="rp-head">
+        <span class="rp-sum glass"><i style="--c:${color}"></i><span>${stops.length ? `${places ? `장소 ${places}곳` : '항공편'}${total >= 30 ? ` · 이동 ${fmtDist(total)}` : ''}` : '이 날은 지도에 표시할 장소가 없어요'}</span></span>
+        ${canOptimize(t, ui.day) ? `<button class="glass capsule-btn rp-opt" data-a="optimize">${icon('sparkles')}<span>동선 추천</span></button>` : ''}
+      </div>
+      ${stops.length ? `<div class="rp-cards" id="rp-cards"><span class="rp-sp"></span>${stops.map((s, k) => stopCard(s, stops[k + 1], color)).join('')}<span class="rp-sp"></span></div>` : ''}`;
+    P.hidden = false;
+    if (stops.length && !stopMarkers[ui.mapSel]) ui.mapSel = stopId(stops.find((s) => s.n) || stops[0]);
   } else dayBtn.hidden = true;
+  $('#tab-map').style.setProperty('--rp-h', P.hidden ? '0px' : `${P.offsetHeight + 8}px`);
   const c = CATS[ui.cat] || CATS.food;
   ui.results.forEach((r) => {
-    const m = L.marker([r.lat, r.lon], { icon: pinIcon(icon(c.icon), `--c:${c.color}`, '', 28), title: r.tags['name:ko'] || r.tags.name })
+    L.marker([r.lat, r.lon], { icon: pinIcon(icon(c.icon), `--c:${c.color}`, '', 28), title: r.tags['name:ko'] || r.tags.name })
       .on('click', () => openPlace(r)).addTo(layers.res);
-    markers[r.id] = m;
     mapBounds.push([r.lat, r.lon]);
   });
   if (ui.gps) L.marker([ui.gps.lat, ui.gps.lon], { icon: pinIcon('', '', 'me', 18), interactive: false }).addTo(layers.me);
+  if (!mapBounds.length) mapBounds = flightBounds;   // 항공편만 있는 날
+  if (stopMarkers[ui.mapSel]) selectStop(ui.mapSel, { pan: false, scroll: 'instant' });
+  map.invalidateSize({ pan: false });   // 탭이 막 보이게 된 경우: 크기를 먼저 맞춰야 화면 맞춤이 정확하다
   if (ui.focus) { map.setView([ui.focus.lat, ui.focus.lon], 17); ui.focus = null; } else fitMap();
 }
+// 동선 한 곳 고르기: 핀 강조 + 카드 강조 (+ 카드 줄 스크롤 · 지도 이동)
+function selectStop(id, { pan = true, scroll = true } = {}) {
+  const prev = stopMarkers[ui.mapSel];
+  if (prev && ui.mapSel !== id) prev.m.setIcon(pinIcon(prev.label, prev.style)).setZIndexOffset(prev.z);
+  ui.mapSel = id;
+  const cur = stopMarkers[id];
+  if (!cur) return;
+  cur.m.setIcon(pinIcon(cur.label, cur.style, 'sel')).setZIndexOffset(3000);
+  if (pan) map.panInside(cur.m.getLatLng(), mapPad());
+  $$('#route-panel .rc').forEach((c) => { const on = c.dataset.stop === id; c.classList.toggle('sel', on); c.setAttribute('aria-current', String(on)); });
+  const card = $(`#route-panel .rc[data-stop="${CSS.escape(id)}"]`);
+  if (card && scroll) {
+    rpGuard = Date.now();
+    const box = card.parentElement;
+    const left = card.offsetLeft - (box.clientWidth - card.offsetWidth) / 2;
+    box.scrollTo({ left, behavior: scroll === 'instant' || reduceMotion.matches ? 'auto' : 'smooth' });
+  }
+}
+$('#route-panel').addEventListener('click', (e) => {
+  const day = e.target.closest('[data-day]');
+  if (day) { ui.mapAll = false; ui.day = day.dataset.day; ui.mapSel = null; haptic(); renderMap(); return; }
+  if (e.target.closest('[data-a="optimize"]')) { optimizeSheet(ui.day); return; }
+  const c = e.target.closest('[data-stop]');
+  if (!c) return;
+  const id = c.dataset.stop;
+  if (id !== ui.mapSel) { selectStop(id); return; }
+  const s = stopMarkers[id];   // 고른 카드를 한 번 더 누르면 상세
+  if (s) openItemDetail(s.s.x);
+});
+// 카드를 손으로 넘기면 가운데 온 카드를 고른다 (스크롤 이벤트는 거품이 안 올라와서 capture)
+let rpTimer = 0;
+$('#route-panel').addEventListener('scroll', (e) => {
+  const box = e.target;
+  if (!box.classList || !box.classList.contains('rp-cards')) return;
+  clearTimeout(rpTimer);
+  rpTimer = setTimeout(() => {
+    if (Date.now() - rpGuard < 700) return;
+    const mid = box.getBoundingClientRect().left + box.clientWidth / 2;
+    let best = null, bd = Infinity;
+    $$('.rc', box).forEach((c) => { const r = c.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - mid); if (d < bd) { bd = d; best = c; } });
+    if (best && best.dataset.stop !== ui.mapSel) { haptic(); selectStop(best.dataset.stop, { scroll: false }); }
+  }, 120);
+}, true);
 $('#map-day').addEventListener('click', (e) => {
   const t = trip();
   if (!t) return;
   const days = tripDays(t);
-  showMenu(e.currentTarget, [days.map((d, i) => ({
-    label: `Day ${i + 1}`, sub: fmtLongDate(d), checked: d === ui.day,
-    run: () => { ui.day = d; renderMap(); },
-  }))], 'left');
+  showMenu(e.currentTarget, [
+    [{ label: '전체 일정', sub: '날짜별 색으로 모든 동선', checked: !!ui.mapAll, run: () => { ui.mapAll = true; ui.mapSel = null; renderMap(); } }],
+    days.map((d, i) => ({
+      label: `Day ${i + 1}`, sub: fmtLongDate(d), checked: !ui.mapAll && d === ui.day,
+      run: () => { ui.mapAll = false; ui.day = d; ui.mapSel = null; renderMap(); },
+    })),
+  ], 'left');
 });
 $('#map-me').addEventListener('click', async () => {
   try {
@@ -1834,24 +2156,46 @@ function renderTickets() {
       <div class="btns"><button class="btn filled" data-a="add-ticket">${icon('plus')}티켓 추가</button></div></div>`;
     return;
   }
-  const today = isoDate(new Date());
+  // 일정 순서 그대로: Day 1 → Day 2 … (하루 안에서는 연결된 일정의 시간순), 기간 밖 일정, 마지막에 일정에 연결 안 된 티켓
+  const today = isoDate(new Date()), days = tripDays(t);
   const groups = new Map();
   list.forEach((m) => {
     const it = m.itemId ? t.items.find((x) => x.id === m.itemId) : null;
-    const key = it ? it.date : '~';
+    const key = !it ? '~' : days.includes(it.date) ? it.date : 'other';
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ m, it });
   });
-  // 오늘 쓸 티켓을 맨 위에, 그다음 날짜순, 연결 안 된 티켓은 마지막
-  const keys = [...groups.keys()].sort((a, b) => (a === today ? -1 : b === today ? 1 : a.localeCompare(b)));
+  const keys = [...days.filter((d) => groups.has(d)), ...['other', '~'].filter((k) => groups.has(k))];
   const html = keys.map((k) => {
-    const di = k === '~' ? -1 : dayIndex(t, k);
-    const label = k === '~' ? '여행 전체' : `${k === today ? '오늘 · ' : ''}${di >= 0 ? `Day ${di + 1} · ` : ''}${fmtDate(k)}`;
-    const rows = groups.get(k).sort((a, b) => (a.it && b.it ? sortItems(a.it, b.it) : a.m.created - b.m.created));
-    return `<div class="section-head"><span>${esc(label)}</span></div><div class="list">${rows.map(({ m, it }) => ticketRow(m, it)).join('')}</div>`;
+    const rows = groups.get(k).sort((a, b) => (a.it && b.it ? sortItems(a.it, b.it) || a.m.created - b.m.created : a.m.created - b.m.created));
+    if (k === '~') {
+      return `<div class="section-head prominent"><span class="h">여행 전체</span><span class="s">일정에 연결 안 된 티켓</span></div>
+        <div class="list">${rows.map(({ m }) => ticketRow(m)).join('')}</div>`;
+    }
+    const di = days.indexOf(k), color = k === 'other' ? '#636366' : dayColor(t, k), isToday = k === today;
+    const nums = k === 'other' ? new Map() : new Map(dayStops(t, k).filter((s) => s.n).map((s) => [s.x.id, s.n]));
+    return `<div class="section-head prominent tk-day${isToday ? ' today' : ''}" ${isToday ? 'id="tk-today"' : ''}>
+        <span class="h"><i class="dd-dot" style="--c:${color}"></i>${k === 'other' ? '기간 외 일정' : `Day ${di + 1}`}</span>
+        <span class="s">${k === 'other' ? '' : `${isToday ? '오늘 · ' : ''}${fmtLongDate(k)}`}</span></div>
+      <div class="list">${rows.map(({ m, it }) => ticketTimeRow(m, it, nums.get(it.id), color)).join('')}</div>`;
   }).join('');
   el.innerHTML = `${head}${html}
-    <p class="hint">${icon('lock')} 티켓 파일은 이 기기에만 보관돼요. 다른 기기로 옮길 때는 더 보기(⋯) → 백업 파일 저장을 쓰세요. 홈 화면에 추가해 쓰면 브라우저가 파일을 지우지 않아요.</p>`;
+    <p class="hint">${icon('lock')} 티켓 파일은 이 기기에만 보관돼요. 다른 기기로 옮길 때는 내 여행 화면의 ⋯ → 백업 파일 저장을 쓰세요. 홈 화면에 추가해 쓰면 브라우저가 파일을 지우지 않아요.</p>`;
+}
+// 티켓 탭의 일정별 줄: 왼쪽에 연결된 일정의 시각, 가운데 티켓 이름과 일정(번호·항공편), 오른쪽에 미리보기
+function ticketTimeRow(m, it, n, color) {
+  const f = it.flight, tm = fmtTime(it.time);
+  const what = f ? `${f.no} ${apName(f.from)} → ${apName(f.to)}` : it.title;
+  const kind = m.kind === 'pdf' ? `PDF · ${m.pages}쪽${m.total > m.pages ? ` (전체 ${m.total}쪽)` : ''}` : '이미지';
+  return `<button class="row item tkt" data-tk="${esc(m.id)}">
+    <span class="tm">${tm ? `<small>${tm.ap}</small><b>${tm.hm}</b>` : '<small>시간</small><b>미정</b>'}</span>
+    <span class="c">
+      <span class="t">${esc(m.name)}</span>
+      <span class="s">${n ? `<span class="no sm" style="--c:${color}">${n}</span>` : f ? icon('airplane') : icon('calendar')}<span>${esc(what)}</span></span>
+      <span class="w">${icon(m.kind === 'pdf' ? 'doc' : 'qrcode')}${kind}</span>
+    </span>
+    ${m.thumb ? `<img class="tk-th" src="${esc(m.thumb)}" alt="">` : `<span class="tk-th">${icon(m.kind === 'pdf' ? 'doc' : 'qrcode')}</span>`}
+  </button>`;
 }
 $('#tab-tickets').addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
@@ -2049,10 +2393,11 @@ function about() {
         ${row('square.stack', '#5856D6', '내 여행', '첫 화면에 등록한 여행이 모두 모여요. 여행 중인 여행은 오늘 다음 일정과 비행을, 다가오는 여행은 D-day를 보여 줘요. 카드를 누르면 들어가고, 길게 누르면 편집·공유·삭제할 수 있어요. 여행 안에서는 왼쪽 위 ‹ 버튼으로 돌아와요.')}
         ${row('calendar', '#007AFF', '일정', '여행을 만들고 날짜별로 일정과 장소를 추가하세요. 일정을 누르면 길찾기·주변 추천·지도로 바로 이어져요.')}
         ${row('fork.knife', '#FF9500', '주변 추천', '현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게를 찾아요. 일정 시간대에 맞는 카테고리를 먼저 골라 줘요.')}
-        ${row('map', '#34C759', '지도', '선택한 날의 동선과 추천 장소를 한눈에 보여 줘요. 핀을 누르면 상세 정보가 열려요.')}
+        ${row('map', '#34C759', '지도 · 번호', '일정 목록의 번호가 곧 방문 순서예요. 지도의 핀 번호, 아래 카드 번호와 같아요. 카드를 넘기면 그 핀이 강조되고, 다음 장소까지 거리·도보 시간을 보여 줘요. 날짜 메뉴에서 ‘전체 일정’을 고르면 모든 날을 색으로 나눠 보여 줘요.')}
+        ${row('route', '#0062CE', '동선 추천', '가고 싶은 장소만 넣어 두면 이동 거리가 가장 짧은 순서를 찾아 일정 순서를 맞춰 줘요. 시간을 정한 일정은 그대로 두고, 바꾼 뒤에도 되돌릴 수 있어요. 거리는 직선 기준이에요.')}
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가. 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
-        ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
+        ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 티켓 탭에서는 날짜별·시간순으로 모아 보여 주고, 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
       <div class="section-head">앱처럼 쓰기</div>
       <div class="list">
