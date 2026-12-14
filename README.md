@@ -73,6 +73,10 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 
 # 여행메이트 (Travel itinerary + nearby recommendations web app)
 
+![여행메이트: 내 여행 · 항공권으로 추가 · 동선 추천 · 따라가는 지도 · 구글 저장 장소 · 일정 업데이트](docs/screenshots/tripmate-banner.jpg)
+
+<sub>화면별 원본: [`docs/screenshots/`](docs/screenshots/) · 세로로 모아 보기: [tripmate-tiles.jpg](docs/screenshots/tripmate-tiles.jpg)</sub>
+
 `docs/` 폴더에 있는 모바일 웹앱(PWA)입니다. iPhone·Android·PC 브라우저 어디서나 동작하고, 홈 화면에 추가하면 앱처럼 쓸 수 있습니다.
 
 - 🧳 **내 여행** (첫 화면): 등록한 여행이 모두 모이는 진입점. 여행 중 → 다가오는 여행(D-day) → 지난 여행 순으로 정리하고, 여행 중 카드에는 오늘 며칠째인지·다음 일정·오늘/내일 비행을, 다가오는 여행에는 첫 비행을 보여 줌. 카드를 누르면 그 여행으로 들어가고(왼쪽 위 ‹ · Android 뒤로 버튼으로 복귀), 길게 누르면 편집·공유·삭제
