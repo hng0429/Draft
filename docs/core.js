@@ -442,7 +442,7 @@ async function shareLink(t) {
 function checkImportHash() {
   const h = location.hash;
   if (!h.startsWith('#import=')) return;
-  history.replaceState(null, '', location.pathname + location.search);
+  history.replaceState(history.state, '', location.pathname + location.search);
   const v = h.slice(8);
   try {
     let text;

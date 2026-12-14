@@ -14,10 +14,13 @@ function fmtTime(t) {
   return { ap: h < 12 ? '오전' : '오후', hm: `${h % 12 || 12}:${pad(m)}` };
 }
 function fmtLongDate(s) { const d = parseDate(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${WD[d.getDay()]}요일`; }
-function fmtRange(t) {
-  const a = parseDate(t.start), b = parseDate(t.end);
-  const left = `${a.getMonth() + 1}월 ${a.getDate()}일`;
-  const right = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? `${b.getDate()}일` : `${b.getMonth() + 1}월 ${b.getDate()}일`;
+// year=true 이면 올해가 아닌 날짜에 연도를 붙인다 (여행 목록의 지난·먼 여행)
+function fmtRange(t, year = false) {
+  const a = parseDate(t.start), b = parseDate(t.end), now = new Date().getFullYear();
+  const yA = year && a.getFullYear() !== now ? `${a.getFullYear()}년 ` : '';
+  const left = `${yA}${a.getMonth() + 1}월 ${a.getDate()}일`;
+  const right = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? `${b.getDate()}일`
+    : `${year && b.getFullYear() !== a.getFullYear() ? `${b.getFullYear()}년 ` : ''}${b.getMonth() + 1}월 ${b.getDate()}일`;
   return t.start === t.end ? left : `${left} – ${right}`;
 }
 const fmtRadius = (r) => (r >= 1000 ? `${r / 1000}km` : `${r}m`);
@@ -39,6 +42,8 @@ const P = {
   'plus.circle.fill': '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="M12 7.5v9M7.5 12h9" stroke="#fff" stroke-width="2"/>',
   'plus.square': '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
   'chevron.right': '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
+  'chevron.left': '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
+  'square.stack': '<rect x="3.5" y="8" width="17" height="12.5" rx="3"/><path d="M6 5h12M8.5 2.5h7"/>',
   'chevron.down': '<path d="m5.5 9 6.5 6.5L18.5 9"/>',
   'chevron.updown': '<path d="m7.5 9.5 4.5-4.5 4.5 4.5M7.5 14.5l4.5 4.5 4.5-4.5"/>',
   magnifyingglass: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
@@ -105,7 +110,7 @@ const CATS = {
 };
 
 const ui = {
-  tab: 'plan', day: null,
+  view: 'home', tab: 'plan', day: null,
   origin: 'gps', cat: null, radius: 1000, sort: 'rec',
   results: [], originPt: null, gps: null, status: '', searched: false, focus: null,
 };
@@ -313,13 +318,16 @@ function showMenu(anchor, groups, align = 'right') {
     </button>`;
   }).join('')}</div>`).join('');
   const r = anchor.getBoundingClientRect();
-  m.style.top = `${Math.min(r.bottom + 6, innerHeight - 120)}px`;
-  if (align === 'left') {
-    m.style.left = `${Math.max(8, r.left)}px`; m.style.right = 'auto'; m.style.transformOrigin = 'top left';
-  } else {
-    m.style.right = `${Math.max(8, innerWidth - r.right)}px`; m.style.left = 'auto'; m.style.transformOrigin = 'top right';
-  }
   layer.hidden = false;
+  // 아래 공간이 모자라면 버튼 위쪽으로 펼친다
+  const h = m.offsetHeight, up = r.bottom + 6 + h > innerHeight - 8 && r.top - 6 - h >= 8;
+  m.style.top = `${up ? r.top - 6 - h : Math.max(8, Math.min(r.bottom + 6, innerHeight - 8 - h))}px`;
+  const v = up ? 'bottom' : 'top';
+  if (align === 'left') {
+    m.style.left = `${Math.max(8, r.left)}px`; m.style.right = 'auto'; m.style.transformOrigin = `${v} left`;
+  } else {
+    m.style.right = `${Math.max(8, innerWidth - r.right)}px`; m.style.left = 'auto'; m.style.transformOrigin = `${v} right`;
+  }
   requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add('open')));
 }
 function closeMenu() {
@@ -351,12 +359,19 @@ $('#tabbar').addEventListener('click', (e) => {
 
 function renderNav() {
   const t = trip();
-  document.body.classList.toggle('map-mode', ui.tab === 'map');
-  $('#navbar').hidden = ui.tab === 'map';
-  const T = $('#nav-title'), R = $('#nav-right');
+  const home = ui.view === 'home';
+  document.body.classList.toggle('map-mode', !home && ui.tab === 'map');
+  $('#navbar').hidden = !home && ui.tab === 'map';
+  const T = $('#nav-title'), R = $('#nav-right'), L = $('#nav-left');
   // 바 버튼은 유리 캡슐 하나에 모은다 (기능 레이어)
   const group = (html) => (html ? `<div class="nav-glass">${html}</div>` : '');
-  if (ui.tab === 'plan') {
+  // 여행 안에서는 왼쪽에 '모든 여행'으로 돌아가는 뒤로 버튼 (iOS 26: 유리 원 안의 셰브론)
+  L.innerHTML = home ? '' : group(`<button class="nav-icon" data-a="home" aria-label="모든 여행">${icon('chevron.left')}</button>`);
+  if (home) {
+    T.textContent = '내 여행';
+    R.innerHTML = group(`<button class="nav-icon" data-a="more" aria-label="더 보기" aria-haspopup="menu">${icon('ellipsis.circle')}</button>`
+      + `<button class="nav-icon" data-a="new-trip" aria-label="새 여행">${icon('plus')}</button>`);
+  } else if (ui.tab === 'plan') {
     T.textContent = t ? t.name : '여행메이트';
     R.innerHTML = group(`<button class="nav-icon" data-a="more" aria-label="더 보기" aria-haspopup="menu">${icon('ellipsis.circle')}</button>`
       + (t ? `<button class="nav-icon" data-a="add" aria-label="일정 추가">${icon('plus')}</button>` : ''));
@@ -372,7 +387,9 @@ function renderNav() {
 $('#navbar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
-  if (b.dataset.a === 'more') mainMenu(b);
+  if (b.dataset.a === 'more') (ui.view === 'home' ? homeMenu : mainMenu)(b);
+  if (b.dataset.a === 'home') goHome();
+  if (b.dataset.a === 'new-trip') editTrip(null);
   if (b.dataset.a === 'add') addMenu(b);
   if (b.dataset.a === 'add-ticket') addTicket();
   if (b.dataset.a === 'refresh') search();
@@ -405,34 +422,53 @@ function switchTab(tab) {
   if (tab === 'tickets') renderTickets();
   renderNav();
 }
-function renderAll() { switchTab(ui.tab); }
+// 지금 보이는 화면 전체를 다시 그린다: 여행 목록(홈) 또는 여행 안의 현재 탭
+function renderAll() {
+  if (ui.view === 'trip' && !trip()) ui.view = 'home';
+  const home = ui.view === 'home';
+  document.body.classList.toggle('home-mode', home);
+  if (!home) { switchTab(ui.tab); return; }
+  $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-home'));
+  window.scrollTo(0, 0);
+  renderHome();
+  renderNav();
+}
 // 스크롤 위치를 유지한 채 현재 탭만 다시 그린다 (티켓 저장소가 늦게 열렸을 때 등)
 function refreshView() {
+  if (ui.view === 'home') { renderHome(); return; }
   if (ui.tab === 'plan') renderPlan();
   if (ui.tab === 'tickets') renderTickets();
   if (ui.tab === 'map') renderMap();
 }
 
 /* ---------- 메뉴 ---------- */
+// 여행 안의 ⋯ 메뉴: 이 여행에 대한 일만
 function mainMenu(anchor) {
   const t = trip();
+  if (!t) return;
+  showMenu(anchor, [
+    [
+      { label: '여행 정보 편집', icon: 'pencil', run: () => editTrip(t) },
+      { label: '링크로 공유', icon: 'link', run: () => shareLink(t) },
+      { label: '텍스트로 공유', icon: 'share', run: () => shareTrip(t) },
+    ],
+    [{ label: 'Claude 일정 붙여넣기', sub: '항공편 시각·게이트 업데이트도', icon: 'doc.on.clipboard', run: pasteSheet }],
+    [{ label: '모든 여행', icon: 'square.stack', run: goHome }],
+    [{ label: '여행 삭제', icon: 'trash', role: 'destructive', run: () => deleteTrip(t) }],
+  ]);
+}
+// 여행 목록(홈)의 ⋯ 메뉴: 앱 전체에 대한 일
+function homeMenu(anchor) {
   showMenu(anchor, [
     [
       { label: 'Claude로 일정 만들기', icon: 'sparkles', run: claudeSheet },
       { label: 'Claude 일정 붙여넣기', icon: 'doc.on.clipboard', run: pasteSheet },
     ],
-    t ? [
-      { label: '여행 정보 편집', icon: 'pencil', run: () => editTrip(t) },
-      { label: '링크로 공유', icon: 'link', run: () => shareLink(t) },
-      { label: '텍스트로 공유', icon: 'share', run: () => shareTrip(t) },
-    ] : [],
-    [{ label: '새 여행', icon: 'plus', run: () => editTrip(null) }],
     [
       { label: '백업 파일 저장', icon: 'tray.up', run: async () => { const n = await exportData(); toast(n ? `백업 파일을 저장했어요 (티켓 ${n}장 포함)` : '백업 파일을 저장했어요'); } },
       { label: '백업 파일 불러오기', icon: 'tray.down', run: () => $('#import-file').click() },
     ],
     [{ label: '도움말', icon: 'info.circle', run: about }],
-    t ? [{ label: '여행 삭제', icon: 'trash', role: 'destructive', run: () => deleteTrip(t) }] : [],
   ]);
 }
 function addMenu(anchor) {
@@ -442,16 +478,17 @@ function addMenu(anchor) {
     { label: '티켓 추가', sub: 'QR 이미지 · PDF', icon: 'ticket', run: () => addTicket() },
   ]]);
 }
+// 여행 이름을 누르면: 다른 여행으로 바로 바꾸기
 function tripMenu(anchor) {
   const cur = trip();
   showMenu(anchor, [
-    state.trips.map((t) => ({
-      label: t.name, sub: fmtRange(t), checked: !!cur && t.id === cur.id,
-      run: () => { state.cur = t.id; ui.day = null; ui.origin = 'gps'; ui.results = []; ui.searched = false; ui.status = ''; save(); renderAll(); },
+    sortedTrips().map((t) => ({
+      label: t.name, sub: fmtRange(t, true), checked: !!cur && t.id === cur.id,
+      run: () => openTrip(t.id),
     })),
     [
+      { label: '모든 여행', icon: 'square.stack', run: goHome },
       { label: '새 여행', icon: 'plus', run: () => editTrip(null) },
-      { label: 'Claude로 일정 만들기', icon: 'sparkles', run: claudeSheet },
     ],
   ], 'left');
 }
@@ -482,11 +519,15 @@ function editTrip(t) {
         if (!name) return;
         if (!start || !end) return toast('날짜를 선택해 주세요', 'err');
         if (end < start) [start, end] = [end, start];
+        closeSheet();
         if (isNew) {
           const nt = { id: uid(), name, start, end, items: [] };
-          state.trips.push(nt); state.cur = nt.id;
-        } else Object.assign(t, { name, start, end });
-        ui.day = null; save(); closeSheet(); ui.tab = 'plan'; renderAll();
+          state.trips.push(nt); save();
+          openTrip(nt.id, { animate: false });
+        } else {
+          Object.assign(t, { name, start, end });
+          ui.day = null; save(); renderAll();
+        }
         toast(isNew ? '여행을 만들었어요' : '저장했어요');
       };
       if (!isNew) $('#f-del').onclick = () => deleteTrip(t);
@@ -498,9 +539,264 @@ async function deleteTrip(t) {
   if (!(await confirmDestructive(`'${t.name}' 여행과 모든 일정${n ? `, 티켓 ${n}장이` : '이'} 삭제됩니다.`, '여행 삭제'))) return;
   TK.removeTrip(t.id).catch(() => {});
   state.trips = state.trips.filter((x) => x.id !== t.id);
-  state.cur = state.trips[0]?.id || null; ui.day = null; ui.results = []; ui.searched = false; ui.origin = 'gps';
-  save(); closeSheet(); renderAll();
+  const inside = ui.view === 'trip' && state.cur === t.id;
+  if (state.cur === t.id) { state.cur = null; resetTripUI(); }
+  save(); closeSheet();
+  // 보고 있던 여행을 지웠으면 여행 목록으로 (그 여행의 방문 기록도 함께 걷어 낸다)
+  if (inside) goHome({ animate: false }); else renderAll();
   toast('여행을 삭제했어요');
+}
+
+/* ---------- 여행 목록 (홈) ----------
+   앱의 첫 화면. 여행 중 → 다가오는 여행(가까운 순) → 지난 여행(최근 순).
+   카드를 누르면 그 여행으로 들어가고(밀어 넣기), 길게 누르면 편집·공유·삭제 메뉴. */
+const daysBetween = (a, b) => Math.round((parseDate(b) - parseDate(a)) / 864e5);
+function tripPhase(t, today = isoDate(new Date())) { return t.end < today ? 'past' : t.start > today ? 'soon' : 'now'; }
+function sortedTrips() {
+  const today = isoDate(new Date()), rank = { now: 0, soon: 1, past: 2 };
+  return [...state.trips].sort((a, b) => {
+    const pa = tripPhase(a, today), pb = tripPhase(b, today);
+    if (pa !== pb) return rank[pa] - rank[pb];
+    return pa === 'past' ? b.end.localeCompare(a.end) || b.start.localeCompare(a.start) : a.start.localeCompare(b.start) || a.end.localeCompare(b.end);
+  });
+}
+// 여행마다 고정된 색 (id 해시) — 접근성 대비 색 8가지, 다크 모드 값은 CSS 에서
+function hueOf(id) { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 8; }
+function tripMeta(t) {
+  const fl = t.items.filter((x) => x.flight).length, n = t.items.length - fl, tk = TK.forTrip(t.id).length;
+  return [n ? `일정 ${n}` : '', fl ? `항공편 ${fl}` : '', tk ? `티켓 ${tk}` : ''].filter(Boolean).join(' · ') || '아직 일정이 없어요';
+}
+const calTile = (t) => { const d = parseDate(t.start); return `<span class="cal" aria-hidden="true"><small>${d.getMonth() + 1}월</small><b>${d.getDate()}</b></span>`; };
+// 여행 중인 날: 지금 이후 첫 일정 (시간 없는 일정은 그다음)
+function nextToday(t, today) {
+  const n = new Date(), hm = `${pad(n.getHours())}:${pad(n.getMinutes())}`;
+  const list = t.items.filter((x) => x.date === today && !x.flight).sort(sortItems);
+  const left = list.filter((x) => !x.done);
+  return { total: list.length, next: left.find((x) => x.time && x.time >= hm) || left.find((x) => !x.time) || null };
+}
+function whenLabel(date, today) {
+  if (date === today) return '오늘';
+  if (date === addDays(today, 1)) return '내일';
+  return fmtDate(date);
+}
+function tripCard(t, phase, today) {
+  const n = daysBetween(t.start, t.end) + 1;
+  let pill = '', now = '';
+  if (phase === 'soon') {
+    const d = daysBetween(today, t.start);
+    pill = `<span class="dd${d <= 7 ? ' near' : ''}">${d === 1 ? '내일' : `D-${d}`}</span>`;
+  } else {
+    const k = daysBetween(t.start, today) + 1;
+    const { total, next } = nextToday(t, today);
+    const tm = next && fmtTime(next.time);
+    pill = '<span class="dd now">여행 중</span>';
+    now = `<span class="tc-now">
+      <span class="tc-line"><span><b>Day ${k}</b> / ${n}일</span><span>${total ? `오늘 일정 ${total}개` : ''}</span></span>
+      <span class="tc-prog" role="img" aria-label="${n}일 중 ${k}일째"><i style="width:${((k / n) * 100).toFixed(1)}%"></i></span>
+      <span class="tc-row">${icon('clock')}<span>${next ? `<b>다음</b> ${tm ? `${tm.ap} ${tm.hm} · ` : ''}${esc(next.title)}` : total ? '오늘 남은 일정이 없어요' : '오늘은 일정이 없어요'}</span></span>
+    </span>`;
+  }
+  // 가장 가까운 비행: 여행 중이면 오늘·내일 것만, 다가오는 여행이면 첫 비행
+  const x = upcomingFlights(t, phase === 'now' ? 1 : 3660)[0];
+  let fl = '';
+  if (x) {
+    const f = x.flight, tm = fmtTime(x.time);
+    fl = `<span class="tc-row fl">${icon('airplane')}<span>${whenLabel(x.date, today)}${tm ? ` ${tm.ap} ${tm.hm}` : ''} · ${esc(f.no)} ${esc(apName(f.from))} → ${esc(apName(f.to))}${f.gate ? ` · 게이트 ${esc(f.gate)}` : ''}</span></span>`;
+  }
+  return `<button class="tcard h${hueOf(t.id)}" data-trip="${esc(t.id)}">
+    <span class="tc-top">
+      ${calTile(t)}
+      <span class="c"><span class="t">${esc(t.name)}</span><small>${fmtRange(t, true)} · ${n}일</small><span class="m">${tripMeta(t)}</span></span>
+      ${pill}
+    </span>
+    ${now || fl ? `<span class="tc-more">${now}${fl}</span>` : ''}
+  </button>`;
+}
+function pastRow(t) {
+  const n = daysBetween(t.start, t.end) + 1, meta = t.items.length || TK.forTrip(t.id).length ? ` · ${tripMeta(t)}` : '';
+  return `<button class="row trip" data-trip="${esc(t.id)}">
+    ${calTile(t)}
+    <span class="c"><span class="t">${esc(t.name)}</span><small>${fmtRange(t, true)} · ${n}일${meta}</small></span>
+    ${icon('chevron.right', 'chev')}
+  </button>`;
+}
+function renderHome() {
+  const el = $('#tab-home');
+  if (!state.trips.length) {
+    el.innerHTML = `<div class="lt"><h1>내 여행</h1></div>${installCard()}
+      <div class="empty">
+        ${icon('airplane', 'big')}
+        <h2>여행을 시작해 볼까요?</h2>
+        <p>여행 일정을 만들고, 일정 장소나 현재 위치 주변의 음식점·카페·쇼핑 장소를 추천받으세요.</p>
+        <div class="btns">
+          <button class="btn filled" data-a="new-trip">새 여행 만들기</button>
+          <button class="btn tinted" data-a="claude">${icon('sparkles')}Claude로 일정 만들기</button>
+          <button class="btn plain" data-a="paste">Claude 일정 붙여넣기</button>
+        </div>
+      </div>`;
+    return;
+  }
+  const today = isoDate(new Date());
+  const g = { now: [], soon: [], past: [] };
+  sortedTrips().forEach((t) => g[tripPhase(t, today)].push(t));
+  const head = (h, s = '') => `<div class="section-head prominent"><span class="h">${h}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`;
+  el.innerHTML = `
+    <div class="lt"><h1>내 여행</h1><p class="lt-sub">여행 ${state.trips.length}개</p></div>
+    ${installCard()}
+    ${g.now.length ? head('여행 중') + g.now.map((t) => tripCard(t, 'now', today)).join('') : ''}
+    ${g.soon.length ? head('다가오는 여행', `${g.soon.length}개`) + g.soon.map((t) => tripCard(t, 'soon', today)).join('') : ''}
+    ${g.past.length ? head('지난 여행', `${g.past.length}개`) + `<div class="list past">${g.past.map(pastRow).join('')}</div>` : ''}
+    <div class="list home-add">
+      <button class="row tint" data-a="new-trip">${icon('plus.circle.fill', 'lead')}새 여행 만들기</button>
+      <button class="row tint" data-a="claude">${icon('sparkles', 'lead')}Claude로 일정 만들기</button>
+      <button class="row tint" data-a="paste">${icon('doc.on.clipboard', 'lead')}Claude 일정 붙여넣기</button>
+    </div>
+    <p class="section-foot">여행을 길게 누르면 편집·공유·삭제할 수 있어요.</p>`;
+}
+function tripContext(card) {
+  const t = state.trips.find((x) => x.id === card.dataset.trip);
+  if (!t) return;
+  showMenu(card, [
+    [{ label: '열기', icon: 'chevron.right', run: () => openTrip(t.id) }],
+    [
+      { label: '여행 정보 편집', icon: 'pencil', run: () => editTrip(t) },
+      { label: '링크로 공유', icon: 'link', run: () => shareLink(t) },
+      { label: '텍스트로 공유', icon: 'share', run: () => shareTrip(t) },
+    ],
+    [{ label: '여행 삭제', icon: 'trash', role: 'destructive', run: () => deleteTrip(t) }],
+  ]);
+}
+// 길게 누르기: 0.5초 동안 거의 움직이지 않으면 메뉴. 손을 뗄 때 따라오는 click 은 삼킨다
+// (그대로 두면 방금 뜬 메뉴 바깥을 누른 것으로 처리돼 메뉴가 바로 닫힌다).
+const lp = { timer: 0, fired: false, armed: false, x: 0, y: 0, up: 0 };
+// 손 뗀 직후(0.15초 안) 따라오는 click 만 삼킨다 — 메뉴 항목을 누르는 다음 탭은 건드리지 않는다
+const swallowClick = (e) => { if (performance.now() - lp.up < 150) { e.stopPropagation(); e.preventDefault(); } };
+$('#tab-home').addEventListener('pointerdown', (e) => {
+  clearTimeout(lp.timer); lp.fired = lp.armed = false;
+  const c = e.target.closest('[data-trip]');
+  if (!c || e.button > 0) return;
+  lp.x = e.clientX; lp.y = e.clientY;
+  c.classList.add('hold');
+  lp.timer = setTimeout(() => { lp.fired = lp.armed = true; c.classList.remove('hold'); haptic(); tripContext(c); }, 500);
+});
+$('#tab-home').addEventListener('pointermove', (e) => {
+  if (Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) { clearTimeout(lp.timer); $$('.hold').forEach((x) => x.classList.remove('hold')); }
+});
+const lpEnd = () => {
+  clearTimeout(lp.timer); $$('.hold').forEach((x) => x.classList.remove('hold'));
+  if (!lp.armed) return;   // 이번 길게 누르기를 끝내는 손 떼기에서만
+  lp.armed = false;
+  lp.up = performance.now();
+  document.addEventListener('click', swallowClick, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener('click', swallowClick, true), 200);
+};
+document.addEventListener('pointerup', lpEnd);
+document.addEventListener('pointercancel', lpEnd);
+$('#tab-home').addEventListener('contextmenu', (e) => {
+  const c = e.target.closest('[data-trip]');
+  if (!c) return;
+  e.preventDefault();
+  if (lp.fired) return;   // Android: 길게 누르기로 이미 열었다
+  clearTimeout(lp.timer); lp.fired = true; tripContext(c);
+});
+$('#tab-home').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-trip]');
+  if (c) { if (!lp.fired) openTrip(c.dataset.trip); return; }
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  switch (b.dataset.a) {
+    case 'new-trip': editTrip(null); break;
+    case 'claude': claudeSheet(); break;
+    case 'paste': pasteSheet(); break;
+    case 'hide-install': localStorage.setItem('tripmate.hideInstall', '1'); renderHome(); break;
+    case 'install':
+      if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.finally(() => { deferredPrompt = null; renderHome(); }); }
+      break;
+  }
+});
+
+/* ---------- 화면 이동: 여행 목록 ↔ 여행 ----------
+   브라우저 방문 기록과 맞춰 Android 뒤로 버튼·Safari 가장자리 스와이프로도 목록에 돌아온다.
+   전환은 View Transitions(지원 브라우저)로 iOS 내비게이션처럼 밀어 넣고 되돌린다. */
+function resetTripUI() { ui.day = null; ui.origin = 'gps'; ui.results = []; ui.searched = false; ui.status = ''; ui.focus = null; }
+function selectTrip(id) { if (state.cur !== id) { state.cur = id; resetTripUI(); save(); } }
+function remember() { try { sessionStorage.setItem('tripmate.view', ui.view === 'trip' ? state.cur || '' : ''); } catch { /* 사생활 보호 모드 */ } }
+function go(view, dir, animate = true) {
+  const from = ui.view;
+  const run = () => {
+    ui.view = view; remember(); renderAll();
+    if (view === 'home' && from === 'trip') window.scrollTo(0, ui.homeY || 0);
+  };
+  if (!animate || from === view || reduceMotion.matches || !document.startViewTransition || document.visibilityState !== 'visible') { run(); return; }
+  const root = document.documentElement;
+  root.dataset.nav = dir;
+  const vt = document.startViewTransition(run);
+  vt.finished.finally(() => { if (root.dataset.nav === dir) delete root.dataset.nav; });
+}
+function openTrip(id, { animate = true } = {}) {
+  if (!state.trips.some((t) => t.id === id)) return;
+  selectTrip(id);
+  ui.tab = 'plan';
+  const st = { tm: 'trip', id };
+  if (ui.view === 'trip') { history.replaceState(st, ''); go('trip', 'push', false); return; }
+  ui.homeY = window.scrollY;
+  history.pushState(st, '');
+  go('trip', 'push', animate);
+}
+let navAnim = null;   // 우리가 부른 history.back() 이면 애니메이션 여부, 아니면 null
+function goHome({ animate = true } = {}) {
+  if (ui.view === 'home') return;
+  if (history.state && history.state.tm === 'trip') { navAnim = animate; history.back(); return; }
+  history.replaceState({ tm: 'home' }, '');
+  go('home', 'pop', animate);
+}
+function overlayOpen() {
+  return (!$('#sheet').hidden && !$('#sheet').classList.contains('closing')) || !$('#menu-layer').hidden || !!viewer || !!$('.as-layer.open');
+}
+function closeOverlays() {
+  if (!$('#menu-layer').hidden) closeMenu();
+  const as = $('.as-layer.open'); if (as) as.click();
+  if (viewer) closeViewer();
+  if (!$('#sheet').hidden && !$('#sheet').classList.contains('closing')) closeSheet();
+}
+window.addEventListener('popstate', (e) => {
+  const s = e.state || {};
+  const ours = navAnim !== null;
+  // iOS Safari 는 가장자리 스와이프 때 자체 전환을 그리므로 우리 전환은 생략 (hasUAVisualTransition 미지원이면 iOS 에선 생략)
+  const anim = ours ? navAnim : (e.hasUAVisualTransition === undefined ? !isIOS : !e.hasUAVisualTransition);
+  navAnim = null;
+  const toTrip = s.tm === 'trip' && state.trips.some((t) => t.id === s.id);
+  // Android 뒤로 버튼: 시트·메뉴·티켓 보기가 떠 있으면 그것만 닫고 여행에 머문다
+  if (!ours && ui.view === 'trip' && !toTrip && overlayOpen()) {
+    closeOverlays();
+    history.pushState({ tm: 'trip', id: state.cur }, '');
+    return;
+  }
+  closeOverlays();
+  if (toTrip) {
+    if (ui.view !== 'trip') { ui.homeY = window.scrollY; ui.tab = 'plan'; }
+    selectTrip(s.id);
+    go('trip', 'push', anim);
+  } else go('home', 'pop', anim);
+});
+// 첫 화면은 여행 목록. 같은 탭에서 새로 고침하면 보던 여행으로 돌아간다.
+function startNav() {
+  const hs = history.state;
+  let id = null;
+  if (!location.hash.startsWith('#import=')) {
+    if (hs && hs.tm === 'trip') id = hs.id;
+    else { try { id = sessionStorage.getItem('tripmate.view'); } catch { /* 없음 */ } }
+  }
+  if (id && state.trips.some((t) => t.id === id)) {
+    state.cur = id; ui.view = 'trip';
+    if (hs && hs.tm === 'trip') history.replaceState({ tm: 'trip', id }, '');
+    else { history.replaceState({ tm: 'home' }, ''); history.pushState({ tm: 'trip', id }, ''); }
+  } else {
+    ui.view = 'home';
+    history.replaceState({ tm: 'home' }, '');
+  }
+  remember();
+  renderAll();
 }
 
 /* ---------- 일정 탭 ---------- */
@@ -525,20 +821,7 @@ function installCard() {
 function renderPlan() {
   const t = trip();
   const el = $('#tab-plan');
-  if (!t) {
-    el.innerHTML = `<div class="lt"><h1>여행메이트</h1></div>${installCard()}
-      <div class="empty">
-        ${icon('airplane', 'big')}
-        <h2>여행을 시작해 볼까요?</h2>
-        <p>여행 일정을 만들고, 일정 장소나 현재 위치 주변의 음식점·카페·쇼핑 장소를 추천받으세요.</p>
-        <div class="btns">
-          <button class="btn filled" data-a="new-trip">새 여행 만들기</button>
-          <button class="btn tinted" data-a="claude">${icon('sparkles')}Claude로 일정 만들기</button>
-          <button class="btn plain" data-a="paste">Claude 일정 붙여넣기</button>
-        </div>
-      </div>`;
-    return;
-  }
+  if (!t) { el.innerHTML = ''; return; }
   const days = tripDays(t);
   const orphans = t.items.filter((x) => !days.includes(x.date));
   const keys = orphans.length ? [...days, 'other'] : days;
@@ -592,9 +875,8 @@ function renderPlan() {
   el.innerHTML = `
     <div class="lt">
       <button class="lt-btn" data-a="trip-menu" aria-haspopup="menu"><span>${esc(t.name)}</span>${icon('chevron.down')}</button>
-      <p class="lt-sub">${fmtRange(t)} · ${days.length}일</p>
+      <p class="lt-sub">${fmtRange(t, true)} · ${days.length}일</p>
     </div>
-    ${installCard()}
     ${departCards(t)}
     <div class="strip-wrap" id="strip-wrap"><div class="daystrip" id="daystrip" role="group" aria-label="날짜 선택">${strip}</div></div>
     <div class="section-head prominent">
@@ -620,13 +902,6 @@ $('#tab-plan').addEventListener('click', (e) => {
     case 'gate': { const x = findItem(b.dataset.id); if (x) gateSheet(x); break; }
     case 'boarding': { const tk = TK.forItem(b.dataset.id)[0]; if (tk) openViewer(tk.id); break; }
     case 'trip-menu': tripMenu(b); break;
-    case 'new-trip': editTrip(null); break;
-    case 'claude': claudeSheet(); break;
-    case 'paste': pasteSheet(); break;
-    case 'hide-install': localStorage.setItem('tripmate.hideInstall', '1'); renderPlan(); break;
-    case 'install':
-      if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.finally(() => { deferredPrompt = null; renderPlan(); }); }
-      break;
   }
 });
 
@@ -1024,9 +1299,9 @@ async function applyFlightUpdate(u) {
     x.title = flightTitle(f);
     x.place = flightPlace(f) || x.place;
   }
-  state.cur = hit.t.id; ui.day = hit.x.date;
+  selectTrip(hit.t.id); ui.day = hit.x.date;
   save(); closeSheet();
-  if (ui.tab !== 'plan') switchTab('plan'); else renderPlan();
+  openTrip(hit.t.id, { animate: false });
   const f = hit.x.flight;
   toast(`${f.no} 정보를 업데이트했어요${f.gate ? ` · 게이트 ${f.gate}` : ''}`);
 }
@@ -1512,8 +1787,8 @@ function previewImport(trips) {
           const nt = { id: uid(), name: t.name, start: t.start, end: t.end, items: items.map(({ _missed, ...x }) => ({ id: uid(), ...x })) };
           state.trips.push(nt); lastId = nt.id;
         }
-        state.cur = lastId; ui.day = null; ui.results = []; ui.searched = false; ui.origin = 'gps';
-        save(); closeSheet(); ui.tab = 'plan'; renderAll();
+        save(); closeSheet();
+        openTrip(lastId, { animate: false });
         if (missed) toast(`위치를 못 찾은 장소 ${missed}곳은 편집에서 지정해 주세요`, 'err');
         else toast('일정을 가져왔어요');
       };
@@ -1771,10 +2046,11 @@ function about() {
     large: true,
     body: `
       <div class="list">
+        ${row('square.stack', '#5856D6', '내 여행', '첫 화면에 등록한 여행이 모두 모여요. 여행 중인 여행은 오늘 다음 일정과 비행을, 다가오는 여행은 D-day를 보여 줘요. 카드를 누르면 들어가고, 길게 누르면 편집·공유·삭제할 수 있어요. 여행 안에서는 왼쪽 위 ‹ 버튼으로 돌아와요.')}
         ${row('calendar', '#007AFF', '일정', '여행을 만들고 날짜별로 일정과 장소를 추가하세요. 일정을 누르면 길찾기·주변 추천·지도로 바로 이어져요.')}
         ${row('fork.knife', '#FF9500', '주변 추천', '현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게를 찾아요. 일정 시간대에 맞는 카테고리를 먼저 골라 줘요.')}
         ${row('map', '#34C759', '지도', '선택한 날의 동선과 추천 장소를 한눈에 보여 줘요. 핀을 누르면 상세 정보가 열려요.')}
-        ${row('sparkles', '#AF52DE', 'Claude 연동', '더 보기(⋯) → Claude로 일정 만들기. Claude 답변의 코드 블록을 복사해 붙여넣으면 일정이 들어와요.')}
+        ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가. 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
         ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
@@ -1792,14 +2068,14 @@ function about() {
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredPrompt = e;
-  if (ui.tab === 'plan') renderPlan();
+  if (ui.view === 'home') renderHome();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 renderTabbar();
-renderAll();
+startNav();
 TK.ready.then(refreshView);
 checkImportHash();
 window.addEventListener('hashchange', checkImportHash);

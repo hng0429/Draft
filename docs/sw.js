@@ -1,6 +1,6 @@
 // 여행메이트 service worker: 앱 파일은 네트워크 우선(오프라인이면 캐시), 외부 API는 통과
 // PDF 도구(vendor/pdfjs)는 처음 쓸 때 받아서 캐시한다
-const CACHE = 'tripmate-v5';
+const CACHE = 'tripmate-v6';
 const SHELL = [
   './', 'index.html', 'style.css', 'core.js', 'flights.js', 'tickets.js', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

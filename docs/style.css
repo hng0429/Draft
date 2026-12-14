@@ -311,6 +311,74 @@ select.pill-input { max-width: 62vw; text-align-last: center; }
 .install .x { color: var(--label-3); width: 30px; height: 30px; display: grid; place-items: center; }
 .install .x .i { width: 22px; height: 22px; }
 
+/* ---------- 내 여행 (홈) ---------- */
+body.home-mode .tabbar { display: none; }
+body.home-mode main { padding-bottom: calc(max(var(--safe-b), 8px) + 24px); }
+/* 여행마다 고정 색: 시스템 색을 조정해 작은 월 글자도 옅은 바탕 위 4.5:1 이상 (밝은 모드 · 어두운 모드) */
+.h0 { --c: #0040DD; } .h1 { --c: #B02E00; } .h2 { --c: #17732F; } .h3 { --c: #8944AB; }
+.h4 { --c: #B80D3C; } .h5 { --c: #006C80; } .h6 { --c: #3634A3; } .h7 { --c: #8A4E00; }
+@media (prefers-color-scheme: dark) {
+  .h0 { --c: #409CFF; } .h1 { --c: #FFB340; } .h2 { --c: #30DB5B; } .h3 { --c: #DA8FFF; }
+  .h4 { --c: #FF6482; } .h5 { --c: #5DE6FF; } .h6 { --c: #8F8DFF; } .h7 { --c: #FFD426; }
+}
+.tcard {
+  display: flex; flex-direction: column; gap: 12px; width: calc(100% - 32px); margin: 0 16px 12px; padding: 14px 16px;
+  background: var(--cell); color: var(--label); border-radius: 16px; text-align: left;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  transition: transform .2s var(--ease-out), background-color var(--press);
+}
+.tcard:active, .tcard.hold { transform: scale(.98); }
+.tcard.hold { transition-duration: .5s; transform: scale(.965); }
+.tc-top { display: flex; align-items: center; gap: 12px; }
+.tc-top .c, .row.trip .c { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tcard .t { font-size: var(--t-title3); font-weight: 700; letter-spacing: -.012em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcard small { font-size: var(--t-sub); color: var(--label-2); }
+.tcard .m { font-size: var(--t-foot); color: var(--label-2); }
+/* 달력 타일: 출발 월·일 */
+.cal {
+  width: 48px; height: 52px; flex: none; border-radius: 11px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  background: color-mix(in srgb, var(--c, var(--gray)) 14%, transparent);
+}
+.cal small { font-size: var(--t-cap2); font-weight: 700; color: var(--c, var(--label-2)); line-height: 1.1; }
+.cal b { font-size: var(--t-title2); font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.dd { flex: none; align-self: flex-start; padding: 3px 9px; border-radius: 999px; font-size: var(--t-foot); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--fill-3); color: var(--label-2); }
+.dd.near { background: var(--tint-soft); color: var(--tint); }
+.dd.now { background: color-mix(in srgb, var(--green) 18%, transparent); color: #1F7A35; }
+@media (prefers-color-scheme: dark) { .dd.now { color: var(--green); } }
+.tc-more { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: .5px solid var(--sep); }
+.tc-now { display: flex; flex-direction: column; gap: 6px; }
+.tc-line { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-foot); color: var(--label-2); }
+.tc-line b { font-size: var(--t-sub); color: var(--label); }
+.tc-prog { display: block; height: 6px; border-radius: 3px; background: var(--fill-3); overflow: hidden; }
+.tc-prog i { display: block; height: 100%; border-radius: 3px; background: var(--c, var(--accent)); }
+.tc-row { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--t-sub); }
+.tc-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-row b { font-weight: 600; }
+.tc-row .i { width: 17px; height: 17px; color: var(--label-2); }
+.tc-row.fl .i { color: var(--tint); }
+.row.trip { --inset: 76px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.row.trip .cal { width: 44px; height: 48px; border-radius: 10px; }
+.row.trip .cal b { font-size: var(--t-title3); }
+.row.trip .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.trip.hold { background: var(--highlight); }
+.list.home-add { margin-top: 8px; }
+
+/* 화면 이동 (View Transitions): 여행으로 들어갈 땐 오른쪽에서 밀려 들어오고, 목록은 1/3쯤 왼쪽으로 물러난다.
+   돌아올 땐 정확히 거꾸로. 바·탭 바는 미끄러지지 않고 제자리에서 바뀐다. */
+html[data-nav] .navbar { view-transition-name: navbar; }
+html[data-nav] .tabbar { view-transition-name: tabbar; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .5s; animation-timing-function: cubic-bezier(.32, .72, 0, 1); }
+::view-transition-old(navbar), ::view-transition-new(navbar), ::view-transition-old(tabbar), ::view-transition-new(tabbar) { animation-duration: .3s; animation-timing-function: ease-out; }
+html[data-nav="push"]::view-transition-old(root) { animation-name: nav-back-l; }
+html[data-nav="push"]::view-transition-new(root) { animation-name: nav-in-r; }
+html[data-nav="pop"]::view-transition-old(root) { animation-name: nav-out-r; z-index: 1; }
+html[data-nav="pop"]::view-transition-new(root) { animation-name: nav-fwd-l; }
+@keyframes nav-in-r { from { transform: translateX(100%); box-shadow: -8px 0 28px rgba(0, 0, 0, .18); } to { box-shadow: -8px 0 28px rgba(0, 0, 0, 0); } }
+@keyframes nav-out-r { from { box-shadow: -8px 0 28px rgba(0, 0, 0, 0); } to { transform: translateX(100%); box-shadow: -8px 0 28px rgba(0, 0, 0, .18); } }
+@keyframes nav-back-l { to { transform: translateX(-30%); } }
+@keyframes nav-fwd-l { from { transform: translateX(-30%); } }
+
 /* ---------- 항공편 ---------- */
 .item .t .fl { width: 17px; height: 17px; color: var(--tint); stroke-width: 1.7; }
 .tkb { display: inline-grid; place-items: center; color: var(--tint); margin-left: 1px; }
@@ -653,7 +721,7 @@ body.viewer-open { overflow: hidden; }
 
 /* ---------- wide screens ---------- */
 @media (min-width: 720px) {
-  #tab-plan, #tab-near, #tab-tickets { max-width: 680px; margin: 0 auto; }
+  #tab-home, #tab-plan, #tab-near, #tab-tickets { max-width: 680px; margin: 0 auto; }
   .daystrip { justify-content: flex-start; }
 }
 
@@ -668,6 +736,7 @@ body.viewer-open { overflow: hidden; }
   .hud { transform: translate(-50%, 0); opacity: 0; transition: opacity .2s ease; }
   .hud.show { opacity: 1; }
   .viewer { transform: none; }
+  .tcard:active, .tcard.hold { transform: none; }
 }
 
 /* ---------- 투명도 줄이기: 유리 → 불투명 ---------- */
