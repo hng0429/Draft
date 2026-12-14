@@ -2,9 +2,9 @@
 // PDF 도구(vendor/pdfjs)·글자 읽기 도구(vendor/tesseract: 항공권·사진 번역, vendor/zxing)는 처음 쓸 때 받아서 캐시한다
 // 네트워크 요청은 브라우저 HTTP 캐시를 다시 확인(no-cache)한다: 배포 직후 새 HTML에 옛 JS·CSS가 섞여
 // 화면이 멈추는 일이 없게 (바뀌지 않은 파일은 304로 가볍게 끝난다)
-const CACHE = 'tripmate-v16';
+const CACHE = 'tripmate-v17';
 const SHELL = [
-  './', 'index.html', 'style.css?v=16', 'core.js?v=16', 'flights.js?v=16', 'tickets.js?v=16', 'scan.js?v=16', 'update.js?v=16', 'saved.js?v=16', 'gsync.js?v=16', 'translate.js?v=16', 'app.js?v=16', 'manifest.webmanifest',
+  './', 'index.html', 'style.css?v=17', 'core.js?v=17', 'flights.js?v=17', 'tickets.js?v=17', 'scan.js?v=17', 'update.js?v=17', 'saved.js?v=17', 'gsync.js?v=17', 'translate.js?v=17', 'app.js?v=17', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png',

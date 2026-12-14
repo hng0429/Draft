@@ -17,7 +17,7 @@ const TR = (() => {
     ko: { label: '한국어', ocr: ['kor', 'eng'], g: 'ko', p: 'ko', ai: 'ko' },
   };
   const ORDER = ['ja', 'zh-CN', 'zh-TW', 'en', 'ko'];
-  const MB = { jpn: 2.0, chi_sim: 1.7, chi_tra: 1.7, eng: 3.0, kor: 1.6 };
+  const MB = { jpn: 2.0, jpn_vert: 2.0, chi_sim: 1.7, chi_tra: 1.7, eng: 3.0, kor: 1.6 };
 
   /* ---------- 언어 기본값: 지금 여행지 → 지난번 선택 ---------- */
   const KEY = 'tripmate.tr';
@@ -48,71 +48,164 @@ const TR = (() => {
     } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
   const dims = (img) => [img.width || img.naturalWidth, img.height || img.naturalHeight];
-  // 가로줄 투영의 분산이 가장 큰 각도 = 글줄이 수평이 되는 각도 (-8°~8°)
-  function skew(img, W, H) {
-    const k = Math.min(1, 700 / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+  // 분석용 작은 회색조 사본 (긴 변 side px)
+  function small(img, W, H, side) {
+    const k = Math.min(1, side / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d', { willReadFrequently: true });
     x.drawImage(img, 0, 0, w, h);
     const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+    c.width = c.height = 0;
+    return { g, w, h };
+  }
+  // 칠판처럼 어두운 바탕에 밝은 글자인지: 밝기 차이가 큰 칸(글자가 있는 칸)에서 글자는 소수라
+  // 평균이 글자 쪽으로 끌린다 → 평균이 중앙값보다 밝으면 밝은 글자
+  function lightText(S) {
+    const T = 24, buf = new Float32Array(T * T);
+    let inv = 0, nor = 0;
+    for (let ty = 0; ty + T <= S.h; ty += T) {
+      for (let tx = 0; tx + T <= S.w; tx += T) {
+        let sum = 0, sq = 0, n = 0;
+        for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const v = S.g[(ty + y) * S.w + tx + x]; buf[n++] = v; sum += v; sq += v * v; }
+        const m = sum / n, sd = Math.sqrt(Math.max(0, sq / n - m * m));
+        if (sd < 28) continue;
+        buf.sort();
+        const med = buf[n >> 1];
+        if (m > med + sd * 0.25) inv++; else if (m < med - sd * 0.25) nor++;
+      }
+    }
+    return inv >= 6 && inv > nor * 1.5;
+  }
+  // 글자가 있는 곳: 밝기 차이가 큰 칸이 모인 덩어리들의 테두리 (탁자·벽 같은 바탕을 잘라 내고 글자를 키워 읽는다)
+  function textBox(S) {
+    const T = 16, gw = Math.floor(S.w / T), gh = Math.floor(S.h / T);
+    if (gw < 4 || gh < 4) return null;
+    const on = new Uint8Array(gw * gh);
+    for (let ty = 0; ty < gh; ty++) {
+      for (let tx = 0; tx < gw; tx++) {
+        let sum = 0, sq = 0;
+        for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const v = S.g[(ty * T + y) * S.w + tx * T + x]; sum += v; sq += v * v; }
+        const m = sum / (T * T);
+        if (Math.sqrt(Math.max(0, sq / (T * T) - m * m)) >= 24) on[ty * gw + tx] = 1;
+      }
+    }
+    // 두 칸 거리까지 이어진 칸을 한 덩어리로
+    const lab = new Int32Array(gw * gh).fill(-1), comps = [];
+    for (let i = 0; i < gw * gh; i++) {
+      if (!on[i] || lab[i] >= 0) continue;
+      const c = { n: 0, x0: gw, y0: gh, x1: 0, y1: 0 }, st = [i];
+      lab[i] = comps.length;
+      while (st.length) {
+        const j = st.pop(), x = j % gw, y = (j / gw) | 0;
+        c.n++; c.x0 = Math.min(c.x0, x); c.y0 = Math.min(c.y0, y); c.x1 = Math.max(c.x1, x); c.y1 = Math.max(c.y1, y);
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx, yy = y + dy, k = yy * gw + xx;
+          if (xx >= 0 && yy >= 0 && xx < gw && yy < gh && on[k] && lab[k] < 0) { lab[k] = comps.length; st.push(k); }
+        }
+      }
+      comps.push(c);
+    }
+    const big = Math.max(0, ...comps.map((c) => c.n));
+    if (big < 6) return null;
+    const keep = comps.filter((c) => c.n >= big * 0.2);
+    const x0 = Math.max(0, Math.min(...keep.map((c) => c.x0)) - 1), y0 = Math.max(0, Math.min(...keep.map((c) => c.y0)) - 1);
+    const x1 = Math.min(gw, Math.max(...keep.map((c) => c.x1)) + 2), y1 = Math.min(gh, Math.max(...keep.map((c) => c.y1)) + 2);
+    if ((x1 - x0) * (y1 - y0) > gw * gh * 0.8) return null;   // 거의 다 글자면 자르지 않음
+    return { x: x0 * T, y: y0 * T, w: (x1 - x0) * T, h: (y1 - y0) * T };
+  }
+  const cropS = (S, b) => {
+    const g = new Float32Array(b.w * b.h);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) g[y * b.w + x] = S.g[Math.min(S.h - 1, b.y + y) * S.w + Math.min(S.w - 1, b.x + x)];
+    return { g, w: b.w, h: b.h };
+  };
+  // 글자 획 투영의 분산이 가장 큰 각도 (-8°~8°): 가로쓰기는 가로줄, 세로쓰기는 세로줄 투영
+  function skew(S, vert) {
+    const { g, w, h } = S;
     let sum = 0;
-    for (let i = 0; i < w * h; i++) { g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114; sum += g[i]; }
+    for (let i = 0; i < w * h; i++) sum += g[i];
     const thr = (sum / (w * h)) * 0.6, pts = [];
     for (let y = 1; y < h - 1; y++) {
       for (let xx = 1; xx < w - 1; xx++) {
         const v = g[y * w + xx];
-        if (v < thr && Math.abs(g[y * w + xx + 1] - v) + Math.abs(g[(y + 1) * w + xx] - v) > 30) pts.push(xx, y);
+        if (v < thr && Math.abs(g[y * w + xx + 1] - v) + Math.abs(g[(y + 1) * w + xx] - v) > 30) pts.push(xx - w / 2, y - h / 2);
       }
     }
     if (pts.length < 200) return 0;
     let best = -1, angle = 0;
-    const rows = new Float32Array(h * 2 + 2);
+    const L = Math.ceil(Math.hypot(w, h)) + 2, bins = new Float32Array(L);
     for (let a = -8; a <= 8.001; a += 0.25) {
       const r = (a * Math.PI) / 180, cs = Math.cos(r), sn = Math.sin(r);
-      rows.fill(0);
-      for (let i = 0; i < pts.length; i += 2) { const yy = Math.round(pts[i + 1] * cs - pts[i] * sn + h / 2); if (yy >= 0 && yy < rows.length) rows[yy]++; }
+      bins.fill(0);
+      for (let i = 0; i < pts.length; i += 2) { const x = pts[i], y = pts[i + 1]; bins[Math.round((vert ? x * cs + y * sn : y * cs - x * sn) + L / 2)]++; }
       let m = 0;
-      for (let i = 0; i < rows.length; i++) m += rows[i] * rows[i];
+      for (let i = 0; i < L; i++) m += bins[i] * bins[i];
       if (m > best + 1e-6) { best = m; angle = a; }
     }
     return Math.abs(angle) < 0.5 ? 0 : angle;
   }
+  const OPT = { crop: true, up: 1.4, side: 1600, b: 90, vside: 1200, v: 82 };   // 덧읽기용 자르기·키우기 · 덧읽기 기준 신뢰도 (시험용으로 바꿀 수 있게 내보냄)
   async function prepare(blob) {
     const img = await bitmap(blob);
     const [w0, h0] = dims(img);
-    const long = Math.max(w0, h0);
-    const s = long > 2000 ? 2000 / long : long < 1000 ? 2 : 1;
-    const W = Math.round(w0 * s), H = Math.round(h0 * s);
-    const draw = (angle) => {
-      const c = document.createElement('canvas'); c.width = W; c.height = H;
-      const x = c.getContext('2d', { willReadFrequently: true });
-      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-      x.translate(W / 2, H / 2); x.rotate((-angle * Math.PI) / 180); x.drawImage(img, -W / 2, -H / 2, W, H); x.setTransform(1, 0, 0, 1, 0, 0);
-      // 회색조 + 대비 늘리기 (아래위 1%를 잘라 0~255로)
-      const d = x.getImageData(0, 0, W, H), a = d.data, n = W * H, hist = new Uint32Array(256), g = new Uint8Array(n);
-      for (let i = 0; i < n; i++) { g[i] = (a[i * 4] * 0.299 + a[i * 4 + 1] * 0.587 + a[i * 4 + 2] * 0.114) | 0; hist[g[i]]++; }
-      let lo = 0, hi = 255, acc = 0;
-      for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.01) { lo = i; break; } }
-      acc = 0;
-      for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.01) { hi = i; break; } }
-      const span = Math.max(1, hi - lo);
-      for (let i = 0; i < n; i++) { const y = Math.max(0, Math.min(255, ((g[i] - lo) * 255) / span)); a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = y; }
-      x.putImageData(d, 0, 0);
-      return c;
+    const long0 = Math.max(w0, h0);
+    const S = small(img, w0, h0, 800);
+    const inv = lightText(S);   // 칠판·어두운 간판: 글자를 어둡게 뒤집어 읽는다
+    if (inv) for (let i = 0; i < S.g.length; i++) S.g[i] = 255 - S.g[i];
+    // 그림 하나(사진 전체 또는 글자가 있는 부분)를 s 배로 그려 읽기 좋게
+    const view = (crop, s) => {
+      const W = Math.max(1, Math.round(crop.w * s)), H = Math.max(1, Math.round(crop.h * s));
+      const draw = (angle) => {
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.fillStyle = inv ? '#000' : '#fff'; x.fillRect(0, 0, W, H);
+        x.translate(W / 2, H / 2); x.rotate((-angle * Math.PI) / 180); x.drawImage(img, crop.x, crop.y, crop.w, crop.h, -W / 2, -H / 2, W, H); x.setTransform(1, 0, 0, 1, 0, 0);
+        // 회색조(밝은 글자면 뒤집기) → 대비 늘리기 (아래위 1%를 잘라 0~255로)
+        const d = x.getImageData(0, 0, W, H), a = d.data, n = W * H, hist = new Uint32Array(256), g = new Uint8Array(n);
+        for (let i = 0; i < n; i++) { const v = (a[i * 4] * 0.299 + a[i * 4 + 1] * 0.587 + a[i * 4 + 2] * 0.114) | 0; g[i] = inv ? 255 - v : v; }
+        for (let i = 0; i < n; i++) hist[g[i]]++;
+        let lo = 0, hi = 255, acc = 0;
+        for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.01) { lo = i; break; } }
+        acc = 0;
+        for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.01) { hi = i; break; } }
+        const span = Math.max(1, hi - lo);
+        for (let i = 0; i < n; i++) { const y = Math.max(0, Math.min(255, ((g[i] - lo) * 255) / span)); a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = y; }
+        x.putImageData(d, 0, 0);
+        return c;
+      };
+      // 읽은 칸(이 그림 좌표, 기울기 angle 로 그린 것) → 원래 사진에서의 비율 위치
+      const place = (b, angle) => {
+        const t = (angle * Math.PI) / 180, cs = Math.cos(t), sn = Math.sin(t);
+        const cx = (b.x0 + b.x1) / 2 - W / 2, cy = (b.y0 + b.y1) / 2 - H / 2;
+        const ox = W / 2 + cx * cs - cy * sn, oy = H / 2 + cx * sn + cy * cs;
+        return { x: (crop.x + ox / s) / w0, y: (crop.y + oy / s) / h0, w: (b.x1 - b.x0) / s / w0, h: (b.y1 - b.y0) / s / h0 };
+      };
+      return { W, H, draw, place };
     };
-    const angle = skew(img, W, H);
+    // 첫 읽기: 사진 전체 (긴 변 2000px)
+    const full = view({ x: 0, y: 0, w: w0, h: h0 }, long0 > 2000 ? 2000 / long0 : long0 < 1000 ? 2 : 1);
+    // 덧읽기(흩어진 글자 · 세로쓰기): 글자가 있는 곳만 잘라 조금 키운다 — 탁자·벽 무늬를 글자로 읽느라 느려지지 않게
+    const tb = OPT.crop ? textBox(S) : null, kS = w0 / S.w;
+    const cr = tb ? { x: tb.x * kS, y: tb.y * kS, w: Math.min(w0 - tb.x * kS, tb.w * kS), h: Math.min(h0 - tb.y * kS, tb.h * kS) } : null;
+    const area = cr || { x: 0, y: 0, w: w0, h: h0 }, aLong = Math.max(area.w, area.h);
+    const part = view(area, Math.min(OPT.side / aLong, cr ? OPT.up : 1));
+    const vpart = view(area, Math.min(OPT.vside / aLong, cr ? OPT.up : 1));
+    const Sp = tb ? cropS(S, tb) : S;
+    const angle = skew(S, false), vangle = skew(Sp, true);
     // Claude에 보낼 사진: 긴 변 2048px JPEG (사진 방향은 브라우저가 바로잡아 그림)
-    const k = Math.min(1, 2048 / long);
+    const k = Math.min(1, 2048 / long0);
     const pc = document.createElement('canvas'); pc.width = Math.round(w0 * k); pc.height = Math.round(h0 * k);
     pc.getContext('2d').drawImage(img, 0, 0, pc.width, pc.height);
     const photo = await new Promise((res) => pc.toBlob((b) => res(b), 'image/jpeg', 0.86));
     pc.width = pc.height = 0;
-    const straight = draw(angle);
+    // 밝은 글자(뒤집은 사진)는 바탕(어두운 탁자)이 밝은 잡티가 되므로 처음부터 글자 있는 곳만 읽는다
+    const first = inv ? part : full;
+    const straight = first.draw(angle);
     // 읽는 중에 새 사진을 고르거나 창을 닫아도, 읽기가 끝난 뒤에 정리한다
     let uses = 0, dead = false;
     const release = () => { if (dead && !uses) { straight.width = straight.height = 0; if (img.close) img.close(); } };
     return {
-      W, H, angle, straight, photo, draw,
+      angle, vangle, inv, straight, photo, first, part, vpart, size: { w: w0, h: h0 },
       use: () => { uses++; }, done: () => { uses--; release(); }, dispose: () => { dead = true; release(); },
     };
   }
@@ -126,32 +219,38 @@ const TR = (() => {
     s.onerror = () => { tess = null; s.remove(); rej(new Error('글자 읽기 도구를 내려받지 못했어요. 인터넷 연결을 확인해 주세요')); };
     document.head.appendChild(s);
   })));
-  let wk = null, wkKey = '', idle = 0, step = null;
-  const drop = () => { clearTimeout(idle); const w = wk; wk = null; wkKey = ''; return w ? w.terminate().catch(() => {}) : Promise.resolve(); };
+  // 언어별 작업자 (일본어 세로쓰기는 따로): 잠시 안 쓰면 정리
+  const wks = new Map();
+  let idle = 0, step = null;
+  const drop = () => { clearTimeout(idle); const all = [...wks.values()]; wks.clear(); return Promise.all(all.map((p) => p.then((w) => w.terminate()).catch(() => {}))); };
   async function cached(lang) {
     try { return !!(await caches.match(V(`tesseract/lang/${lang}.traineddata.gz`), { ignoreSearch: true })); } catch { return false; }
   }
-  async function worker(src) {
-    const langs = LANGS[src].ocr, key = langs.join('+');
+  function worker(langs, label) {
+    const key = langs.join('+');
     clearTimeout(idle);
-    if (wk && wkKey === key) return wk;
-    await drop();
-    await loadTess();
-    const fresh = !(await cached(langs[0]));
-    const label = LANGS[src].label;
-    const STEP = {
-      'loading tesseract core': '글자 읽기 도구를 준비하는 중',
-      'loading language traineddata': fresh ? `${label} 글자 데이터를 처음 한 번 받는 중 (약 ${langs.reduce((s, l) => s + (MB[l] || 2), 0).toFixed(0)}MB)` : `${label} 글자 데이터를 준비하는 중`,
-      'initializing api': '글자 읽기 도구를 준비하는 중',
-      'recognizing text': `${label} 글자를 읽는 중`,
-    };
-    wk = await Tesseract.createWorker(langs, 1, {
-      workerPath: V('tesseract/worker.min.js'), corePath: V('tesseract/core'), langPath: V('tesseract/lang'),
-      cacheMethod: 'none',
-      logger: (m) => { const t = STEP[m.status]; if (t && step) step(t, m.status === 'recognizing text' ? m.progress : null); },
-    });
-    wkKey = key;
-    return wk;
+    if (!wks.has(key)) {
+      // 다른 언어로 바꾸면 이전 작업자는 정리 (세로쓰기 작업자는 같은 일본어끼리 함께 둔다)
+      for (const k of [...wks.keys()]) if (!(k.startsWith('jpn') && key.startsWith('jpn'))) { const p = wks.get(k); wks.delete(k); p.then((w) => w.terminate()).catch(() => {}); }
+      const p = (async () => {
+        await loadTess();
+        const fresh = !(await cached(langs[0]));
+        const STEP = {
+          'loading tesseract core': '글자 읽기 도구를 준비하는 중',
+          'loading language traineddata': fresh ? `${label} 글자 데이터를 처음 한 번 받는 중 (약 ${langs.reduce((t, l) => t + (MB[l] || 2), 0).toFixed(0)}MB)` : `${label} 글자 데이터를 준비하는 중`,
+          'initializing api': '글자 읽기 도구를 준비하는 중',
+          'recognizing text': `${label} 글자를 읽는 중`,
+        };
+        return Tesseract.createWorker(langs, 1, {
+          workerPath: V('tesseract/worker.min.js'), corePath: V('tesseract/core'), langPath: V('tesseract/lang'),
+          cacheMethod: 'none',
+          logger: (m) => { const t = STEP[m.status]; if (t && step) step(t, m.status === 'recognizing text' ? m.progress : null); },
+        });
+      })();
+      p.catch(() => { if (wks.get(key) === p) wks.delete(key); });
+      wks.set(key, p);
+    }
+    return wks.get(key);
   }
   const CJK = '\\u3000-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef';
   const reCjkGap = new RegExp(`([${CJK}])\\s(?=[${CJK}])`, 'g');
@@ -189,10 +288,10 @@ const TR = (() => {
     return { lines, conf: cn ? csum / cn : 0 };
   }
   // 같은 높이에 있는 조각(메뉴 이름 ↔ 가격)을 한 줄로, 위에서 아래 · 왼쪽에서 오른쪽 순서로
-  function rows(lines, passAngle, prep) {
+  function rows(lines, passAngle, prep, v) {
     const fix = ((prep.angle - passAngle) * Math.PI) / 180, cs = Math.cos(-fix), sn = Math.sin(-fix);
     const pts = lines.map((l) => {
-      const b = l.box, x = (b.x0 + b.x1) / 2 - prep.W / 2, y = (b.y0 + b.y1) / 2 - prep.H / 2;
+      const b = l.box, x = (b.x0 + b.x1) / 2 - v.W / 2, y = (b.y0 + b.y1) / 2 - v.H / 2;
       return { l, x: x * cs - y * sn, y: x * sn + y * cs, h: Math.max(1, b.y1 - b.y0) };
     }).sort((p, q) => p.y - q.y);
     const out = [];
@@ -203,23 +302,46 @@ const TR = (() => {
     }
     return out.map((r) => r.items.sort((p, q) => p.x - q.x).map((p) => p.l.text).join('  '));
   }
-  // 사진 → { lines:[{text,conf,box}] (사진 위 표시용), rows:[줄 글자], conf, angle, W, H }
+  // 세로쓰기: 오른쪽 열부터 한 열을 한 줄로
+  function cols(lines, passAngle, prep, v) {
+    const fix = ((prep.vangle - passAngle) * Math.PI) / 180, cs = Math.cos(-fix), sn = Math.sin(-fix);
+    return lines.map((l) => { const b = l.box, x = (b.x0 + b.x1) / 2 - v.W / 2, y = (b.y0 + b.y1) / 2 - v.H / 2; return { t: l.text, x: x * cs - y * sn }; })
+      .sort((p, q) => q.x - p.x).map((p) => p.t);
+  }
+  // 읽은 결과의 품질: 글자 수 × 확신도² (확신도가 낮은 줄은 거의 안 친다)
+  const score = (r) => r.lines.reduce((t, l) => t + (l.text.match(/[\p{L}\p{N}]/gu) || []).length * (l.conf / 100) ** 2, 0);
+  // 사진 → { lines:[{text,conf,box}] (사진 위 표시용), rows:[줄 글자], conf, angle, vertical, W, H }
   async function read(prep, src, onStep) {
     step = onStep;
     prep.use();
     try {
-      const w = await worker(src);
-      const cjk = !!LANGS[src].cjk;
-      let best = { ...(await pass(w, prep.straight, '6', cjk)), angle: prep.angle };
-      if (best.conf < 80) {
-        // 두 번째 읽기: 원래 기울기 그대로 · 흩어진 글자 (메뉴판처럼 이름과 가격이 떨어진 경우)
-        onStep && onStep(`${LANGS[src].label} 글자를 한 번 더 읽는 중`, null);
-        const c = prep.angle ? prep.draw(0) : prep.straight;
+      const L = LANGS[src], cjk = !!L.cjk;
+      const w = await worker(L.ocr, L.label);
+      let best = { ...(await pass(w, prep.straight, '6', cjk)), angle: prep.angle, v: prep.first };
+      if (best.conf < OPT.b) {
+        // 두 번째 읽기: 글자 있는 곳만 · 원래 기울기 그대로 · 흩어진 글자 (이름과 가격이 떨어진 메뉴판)
+        onStep && onStep(`${L.label} 글자를 한 번 더 읽는 중`, null);
+        const c = prep.part.draw(0);
         const b = await pass(w, c, '11', cjk);
-        if (c !== prep.straight) c.width = c.height = 0;
-        if (b.conf > best.conf + 2 || (!best.lines.length && b.lines.length)) best = { ...b, angle: 0 };
+        c.width = c.height = 0;
+        if (score(b) > score(best) * 1.05 || (!best.lines.length && b.lines.length)) best = { ...b, angle: 0, v: prep.part };
       }
-      return { ...best, rows: rows(best.lines, best.angle, prep), W: prep.W, H: prep.H };
+      if (src === 'ja' && best.conf < OPT.v) {
+        // 세로쓰기(お品書き·短冊)일 수 있다: 세로 글자 데이터로 한 번 더 읽어 나은 쪽
+        onStep && onStep('세로쓰기로 한 번 더 읽는 중', null);
+        const v = await worker(['jpn_vert'], '세로쓰기');
+        const c = prep.vpart.draw(prep.vangle);
+        const b = await pass(v, c, '5', true);
+        c.width = c.height = 0;
+        if (score(b) > score(best) * 1.15) best = { ...b, angle: prep.vangle, vertical: true, v: prep.vpart };
+      }
+      // 몇 번을 읽어도 확신 없는 두세 글자뿐이면 글자 없는 사진(하늘·벽 무늬)으로 본다
+      const letters = best.lines.reduce((n, l) => n + (l.text.match(/[\p{L}\p{N}]/gu) || []).length, 0);
+      if (letters < 4 && best.conf < 70) best.lines = [];
+      const out = best.vertical ? cols(best.lines, best.angle, prep, best.v) : rows(best.lines, best.angle, prep, best.v);
+      best.lines.forEach((l) => { l.pos = best.v.place(l.box, best.angle); });
+      const { v: _v, ...res } = best;
+      return { ...res, vertical: !!best.vertical, rows: out, W: prep.size.w, H: prep.size.h };
     } finally {
       prep.done();
       step = null;
@@ -262,40 +384,91 @@ const TR = (() => {
      위키백과 API 는 키 없이 브라우저에서 부를 수 있다(origin=*). 메뉴 이름만 보낸다. */
   const WIKI = { ja: 'ja', 'zh-CN': 'zh', 'zh-TW': 'zh', en: 'en', ko: 'ko' };
   const VARIANT = { 'zh-CN': 'zh-cn', 'zh-TW': 'zh-tw' };
-  const PRICE_RE = /(?:(?:NT|HK|US|S)?\$|[¥￥€£₩])\s?\d[\d,.]*|\d[\d,.]*\s?(?:円|元|圓|块|塊|원|yen|baht|RMB|THB)/gi;
-  const STOP = /^(メニュー|お?品書き?|おしながき|ドリンク|フード|お?すすめ|本日の.*|菜[单單]|[价價]目表|餐牌|[欢歡]迎光[临臨]|[内內]用外[带帶]|[内內]用|外[带帶]|menu|drinks?|foods?|prices?|specials?|welcome.*|메뉴|차림표)$/i;
+  const PRICE_RE = /(?:(?:NT|HK|US|S)?\$|[¥€£₩])\s?\d[\d,.]*-?|\d[\d,.]*\s?(?:円|元|圓|块|塊|원|yen|baht|RMB|THB)|[〇一二三四五六七八九十百千]{2,}\s?円/gi;
+  const STOP = /^(.{0,6}メニュー|お?品書き?|おしながき|お?食事|お?飲み物|ドリンク|ソフトドリンク|アルコール|フード|お?すすめ.*|本日の.*|日替わり.*|(?:季節|期間)限定.*|一品料理|一品|定食|丼もの|麺類|ご飯もの|デザート|おつまみ|ランチ|ディナー|セット|単品|トッピング|菜[单單]|[价價]目表|餐牌|[欢歡]迎光[临臨]|[内內]用外[带帶]|[内內]用|外[带帶]|menu|drinks?|foods?|prices?|specials?|welcome.*|메뉴|차림표)$/i;
   const NOTE = /(無料|税込|税抜|税別|大盛|おかわり|免[费費]|另加|加收|服[务務][费費]|included|excluded|charge|refill|부가세|무료)/i;
-  const LETTERS = /[぀-ヿ㐀-鿿豈-﫿가-힣]/g;
+  const TAX = /(?:税込み?|税抜き?|税別|内税|外税|本体価格|tax\s*(?:incl(?:uded|\.)?|excl(?:uded|\.)?)?)/gi;
+  const LETTERS = /[぀-ヿ㐀-鿿豈-﫿가-힣]/g;
   const cjkLike = (s) => /[぀-ヿ㐀-鿿가-힣]/.test(s);
+  const KN = '〇一二三四五六七八九';
+  // 一二〇〇 → 1200 · 千二百 → 1200
+  function kanjiNum(k) {
+    if (/[十百千]/.test(k)) {
+      let n = 0, cur = 0;
+      for (const c of k) { const d = KN.indexOf(c); if (d >= 0) cur = d; else { n += (cur || 1) * { 十: 10, 百: 100, 千: 1000 }[c]; cur = 0; } }
+      return n + cur;
+    }
+    return +[...k].map((c) => KN.indexOf(c)).join('');
+  }
+  // 읽은 줄 다듬기: 전각 → 반각(NFKC), 일본어 글꼴의 ¥ 를 \ 로 읽은 것,
+  // 한자 숫자 가격(세로 お品書き)에 섞인 비슷한 글자: O·0 → 〇, ー·- → 一, 가타카나 ニ·ハ → 二·八
+  function normRow(s) {
+    return String(s).normalize('NFKC')
+      .replace(/\\(?=\s?\d)/g, '¥')
+      .replace(/[〇一二三四五六七八九十百千Oo0ー\-‐–—−ニハ]{2,}(?=\s?円)/g, (m) => {
+        if (!/[〇一二三四五六七八九十百千ニハ]/.test(m)) return m;
+        const k = m.replace(/[Oo0]/g, '〇').replace(/[ー\-‐–—−]/g, '一').replace(/ニ/g, '二').replace(/ハ/g, '八');
+        return k[0] === '〇' ? m : k;   // 〇〇円 처럼 앞자리를 못 읽은 것은 가격으로 보지 않는다
+      });
+  }
+  function priceOf(m) {
+    const k = m.match(/^([〇一二三四五六七八九十百千]+)\s?円$/);
+    return k ? `${kanjiNum(k[1]).toLocaleString('en-US')}円` : m.trim();
+  }
   function dishName(s) {
-    const t = s.replace(/[（(][^)）]*[)）]?/g, ' ')          // (6個) · 닫는 괄호를 못 읽은 (6個 도
+    let t = s.replace(/[（(][^)）]*[)）]?/g, ' ')          // (6個) · 닫는 괄호를 못 읽은 (6個 도
+      .replace(TAX, ' ')
       .replace(/\d+\s?(?:本|個|枚|杯|皿|人前|串|貫|个|份|只|碗|[盘盤]|粒|片|pcs?|pieces?|g|ml|oz)(?![\p{L}])/giu, ' ')   // 수량
-      .replace(/[※＊*★☆●○◎■□◆◇・·…:：|｜/\\~〜_=+#"'“”‘’「」『』【】[\]<>《》〈〉!！?？]/g, ' ')
-      .replace(/^\s*(?:[A-Za-z]?\d{1,3}[.)．、]|No\.\s*\d+)\s*/i, '')
+      .replace(/[.・･…‥·_=~〜-]{2,}|ー{3,}/g, ' ')         // 점선 (이름 ······ 가격)
+      .replace(/[※*★☆●○◎■□◆◇・·…:|/\\~〜_=+#"'“”‘’「」『』【】[\]<>《》〈〉!?]/g, ' ')
+      .replace(/^\s*(?:[A-Za-z]?\d{1,3}[.)、]|No\.\s*\d+)\s*/i, '')
       .replace(/\s+/g, ' ').trim();
     if (!t) return '';
-    if (cjkLike(t)) return (t.match(LETTERS) || []).length >= 2 && t.length <= 20 ? t : '';
-    return (t.match(/\p{L}/gu) || []).length >= 3 && t.length <= 40 && t.split(' ').length <= 6 ? t : '';
+    if (cjkLike(t)) {
+      t = t.replace(/([ァ-ヶ])[一-](?=[ァ-ヶ]|$)/g, '$1ー')                // ラ一メン → ラーメン
+        .replace(/([぀-ヿ㐀-鿿])井(?=$|\s|定食|セット)/g, '$1丼');     // カツ井 → カツ丼 (丼 을 井 로 읽음)
+      return (t.match(LETTERS) || []).length >= 2 && t.length <= 20 ? t : '';
+    }
+    // 라틴 글자: 세 글자 이상 · 모음이 있고 같은 글자만 되풀이(mmm)가 아닌 것
+    return (t.match(/\p{L}/gu) || []).length >= 3 && t.length <= 40 && t.split(' ').length <= 6 && /[aeiouy]/i.test(t) && !/^(.)\1+$/i.test(t) ? t : '';
   }
-  // 읽은 줄 → { menu: 가격 붙은 줄이 둘 이상(메뉴판), list: [{q, price}] }
+  // 읽은 줄 → { menu: 가격 붙은 메뉴가 둘 이상(메뉴판), list: [{q, price}] }
   function dishes(rows) {
     const all = [];
+    let last = null;   // 가격이 다음 줄에 있는 메뉴판 (이름 / 가격)
     for (const row of rows) {
-      let cur = null;
-      for (const seg of String(row).split(/\s{2,}/)) {
+      let cur = null, named = false;
+      for (const seg of normRow(row).split(/\s{2,}/)) {
         const m = seg.match(PRICE_RE);
-        let name = seg.replace(PRICE_RE, ' '), price = m ? m[0].trim() : '';
-        const tail = name.match(/(?:^|\s)(\d{2,5}(?:[.,]\d{1,2})?)\s*$/);   // 단위 없는 가격 (880)
+        let name = seg.replace(PRICE_RE, ' '), price = m ? priceOf(m[0]) : '';
+        const tail = name.match(/(?:^|\s)(\d{2,5}(?:[.,]\d{1,2})?)\s*-?\s*$/);   // 단위 없는 가격 (880)
         if (tail) { price = price || tail[1]; name = name.slice(0, tail.index); }
         name = dishName(name);
-        if (name) { cur = { q: name, price }; all.push(cur); } else if (price && cur && !cur.price) cur.price = price;
+        if (name) { cur = { q: name, price }; all.push(cur); named = true; }
+        else if (price && cur && !cur.price) cur.price = price;
+        else if (price && !cur && last && !last.price) { last.price = price; last = null; }
       }
+      last = named ? cur : null;
     }
     const priced = all.filter((d) => d.price);
     const menu = priced.length >= 2;
     const seen = new Set();
     const list = (menu ? priced : all).filter((d) => !STOP.test(d.q) && !NOTE.test(d.q) && !seen.has(d.q) && seen.add(d.q)).slice(0, 15);
     return { menu, list };
+  }
+  // 위키백과 제목으로 바꿔 볼 이름: 꾸밈말(特製·濃厚 …)·정식/세트 꼬리 빼기, 히라가나 표기
+  const JA_PRE = /^(?:特製|自家製|名物|当店(?:自慢の?)?|本日の|季節の|濃厚|極上?|特上|特選|厳選|上|並|大盛り?|小盛り?|お子様|限定|元祖|手作り|炭火|国産|和風)\s?/;
+  const JA_SUF = /\s?(?:定食|セット|御膳|盛り?合わ?せ|単品|大盛り?|並盛り?)$/;
+  const KANA = [[/らーめん|らあめん/g, 'ラーメン'], [/ちゃーはん/g, 'チャーハン'], [/ちゃーしゅー/g, 'チャーシュー'], [/ぎょうざ/g, '餃子'], [/からあげ/g, '唐揚げ']];
+  function variants(q, src) {
+    const out = [q];
+    if (src !== 'ja') return out;
+    let v = q;
+    for (const [re, to] of KANA) v = v.replace(re, to);
+    out.push(v);
+    for (let i = 0; i < 2; i++) v = v.replace(JA_PRE, '').replace(JA_SUF, '');
+    if (v.length >= 2) out.push(v);
+    return [...new Set(out)];
   }
   async function wapi(lang, params) {
     const u = `https://${WIKI[lang]}.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', ...params })}`;
@@ -350,17 +523,21 @@ const TR = (() => {
     if (todo.length) {
       const props = { prop: same ? 'pageimages|pageprops' : 'pageimages|pageprops|langlinks', piprop: 'thumbnail', pithumbsize: '240', pilicense: 'any', ppprop: 'disambiguation', ...(same ? {} : { lllang: dw, lllimit: 'max' }) };
       const found = new Map();
-      const r = await wapi(src, { titles: todo.map((d) => d.q).join('|'), redirects: '1', ...(sw === 'zh' ? { converttitles: '1' } : {}), ...props });
+      // 1) 같은 제목: 메뉴 이름 그대로 + 꾸밈말을 뺀 이름 (特製醤油らーめん → 醤油ラーメン)
+      const vs = new Map(todo.map((d) => [d.q, variants(d.q, src)]));
+      const r = await wapi(src, { titles: [...new Set([...vs.values()].flat())].slice(0, 50).join('|'), redirects: '1', ...(sw === 'zh' ? { converttitles: '1' } : {}), ...props });
       const res = resolver(r.query || {}), pages = new Map((r.query?.pages || []).map((p) => [p.title, p]));
-      for (const d of todo) { const p = pages.get(res(d.q)); if (p && !p.missing && !p.invalid && !disambig(p)) found.set(d.q, p); }
+      for (const d of todo) {
+        for (const v of vs.get(d.q)) { const p = pages.get(res(v)); if (p && !p.missing && !p.invalid && !disambig(p)) { found.set(d.q, p); break; } }
+      }
+      // 2) 없으면 검색 (세 개씩): 제목이 메뉴 이름과 충분히 겹칠 때만
       const miss = todo.filter((d) => !found.has(d.q));
-      miss.slice(6).forEach((d) => retry.add(d.q));   // 한 번에 6개까지만 검색
-      const look = miss.slice(0, 6);
-      for (let i = 0; i < look.length; i += 2) {
-        await Promise.all(look.slice(i, i + 2).map(async (d) => {
+      for (let i = 0; i < miss.length; i += 3) {
+        await Promise.all(miss.slice(i, i + 3).map(async (d) => {
+          const v = vs.get(d.q), q = v[v.length - 1];
           try {
-            const s2 = await wapi(src, { generator: 'search', gsrsearch: d.q, gsrlimit: '3', gsrnamespace: '0', ...props });
-            const p = (s2.query?.pages || []).sort((x, y) => (x.index || 0) - (y.index || 0)).find((x) => !disambig(x) && similar(d.q, x.title));
+            const s2 = await wapi(src, { generator: 'search', gsrsearch: q, gsrlimit: '3', gsrnamespace: '0', ...props });
+            const p = (s2.query?.pages || []).sort((x, y) => (x.index || 0) - (y.index || 0)).find((x) => !disambig(x) && (similar(q, x.title) || similar(d.q, x.title)));
             if (p) found.set(d.q, p);
           } catch { retry.add(d.q); }
         }));
@@ -395,5 +572,5 @@ const TR = (() => {
     });
   }
 
-  return { LANGS, ORDER, defaults, remember, prepare, read, drop, googleUrl, papagoUrl, prompt, aiState, aiTranslate, clean, dishes, lookup, imagesUrl, similar };
+  return { LANGS, ORDER, defaults, remember, prepare, read, drop, googleUrl, papagoUrl, prompt, aiState, aiTranslate, clean, dishes, variants, lookup, imagesUrl, similar, OPT };
 })();

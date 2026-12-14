@@ -3086,7 +3086,7 @@ function about() {
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('refresh', '#0071A4', '일정 업데이트', '일정이 바뀌면 여행 안 ⋯ → 일정 업데이트에 바뀐 내용을 적어 Claude에게 보내고, 답변을 붙여넣으세요. 바뀐 곳·새 일정·빠지는 일정을 비교해 보여 주고, 고른 것만 반영해요. 날짜만 밀렸다면 여행 정보 편집에서 시작일을 바꾸면 일정도 함께 옮겨져요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
-        ${row('translate', '#5E5CE6', '사진 번역', '⋯ → 사진 번역에서 메뉴판·안내문을 찍으면 글자를 기기 안에서 읽어(일본어·중국어 간체/번체·영어·한국어) 구글 번역·파파고로 바로 넘겨요. 사진 속 언어는 여행지에 맞춰 골라 둬요. 세로쓰기·손글씨처럼 잘 못 읽는 사진은 ‘Claude에게 사진으로 묻기’로 사진째 보내 메뉴 설명까지 받을 수 있어요. 가격이 붙은 메뉴판이면 메뉴 이름으로 위키백과에서 음식 사진·한국어 이름·한 줄 설명을 찾아 함께 보여 줘요(못 찾은 메뉴는 구글 이미지로). 데스크톱 Chrome처럼 번역기가 내장된 브라우저에서는 앱 안에서 바로 번역해요.')}
+        ${row('translate', '#5E5CE6', '사진 번역', '⋯ → 사진 번역에서 메뉴판·안내문을 찍으면 글자를 기기 안에서 읽어(일본어·중국어 간체/번체·영어·한국어) 구글 번역·파파고로 바로 넘겨요. 사진 속 언어는 여행지에 맞춰 골라 둬요. 칠판처럼 밝은 글자, 기울어지거나 멀리서 찍은 사진, 일본어 세로쓰기(お品書き)도 읽어 보고, 그래도 손글씨·붓글씨처럼 잘 못 읽는 사진은 ‘Claude에게 사진으로 묻기’로 사진째 보내 메뉴 설명까지 받을 수 있어요. 메뉴판은 가까이서 반듯하게, 밝은 곳에서 찍을수록 잘 읽어요. 가격이 붙은 메뉴판이면 메뉴 이름으로 위키백과에서 음식 사진·한국어 이름·한 줄 설명을 찾아 함께 보여 줘요(못 찾은 메뉴는 구글 이미지로). 데스크톱 Chrome처럼 번역기가 내장된 브라우저에서는 앱 안에서 바로 번역해요.')}
         ${row('person.crop.circle', '#1A73E8', '구글 캘린더 · 드라이브', '첫 화면 ⋯ → 구글 계정 연동. 연결하면 여행을 구글 캘린더의 ‘여행메이트’ 캘린더에 넣고, 앱에서 고치면 캘린더도 따라 바뀌어요. 일정·저장 장소·티켓은 구글 드라이브에 자동 백업돼서 다른 휴대폰에서 연결하면 그대로 불러올 수 있어요. 로그인 없이도 여행 안 ⋯ → 캘린더 파일로 내보내기로 구글·iPhone 캘린더에 넣을 수 있어요.')}
         ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 티켓 탭에서는 날짜별·시간순으로 모아 보여 주고, 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
@@ -3112,13 +3112,10 @@ function translateSheet() {
   function boxes() {
     const r = st.res;
     if (!r || !r.lines.length) return '';
-    const a = (r.angle * Math.PI) / 180, cs = Math.cos(a), sn = Math.sin(a);
+    const pc = (v) => (v * 100).toFixed(2);
     return r.lines.map((l) => {
-      const b = l.box, bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-      const cx = (b.x0 + b.x1) / 2 - r.W / 2, cy = (b.y0 + b.y1) / 2 - r.H / 2;
-      const ox = r.W / 2 + cx * cs - cy * sn, oy = r.H / 2 + cx * sn + cy * cs;   // 바로잡은 사진 → 원래 사진 좌표
-      const pc = (v, d) => ((v / d) * 100).toFixed(2);
-      return `<i class="tr-box${l.conf < 60 ? ' low' : ''}" style="left:${pc(ox - bw / 2, r.W)}%;top:${pc(oy - bh / 2, r.H)}%;width:${pc(bw, r.W)}%;height:${pc(bh, r.H)}%;${r.angle ? `transform:rotate(${r.angle}deg)` : ''}"></i>`;
+      const p = l.pos;   // 원래 사진에서의 비율 위치 (가운데 · 크기)
+      return `<i class="tr-box${l.conf < 60 ? ' low' : ''}" style="left:${pc(p.x - p.w / 2)}%;top:${pc(p.y - p.h / 2)}%;width:${pc(p.w)}%;height:${pc(p.h)}%;${r.angle ? `transform:rotate(${r.angle}deg)` : ''}"></i>`;
     }).join('');
   }
   function statusHtml() {
@@ -3145,9 +3142,9 @@ function translateSheet() {
         <div class="list"><div class="row field"><textarea id="tr-text" rows="${Math.min(10, Math.max(3, r.rows.length + 1))}" lang="${st.src}" spellcheck="false" aria-label="읽은 글자">${esc(st.text)}</textarea></div></div>
         <div id="tr-ai"></div>
         <div id="tr-dish"></div>`
-        : `<p class="hint">글자를 찾지 못했어요. 글자가 화면에 크고 바르게 나오게 다시 찍거나, 위의 ‘사진 속 언어’가 맞는지 확인해 주세요. 세로쓰기·손글씨는 Claude에게 물어보는 편이 정확해요.</p>`) : ''}
+        : `<p class="hint">글자를 찾지 못했어요. 글자가 화면에 크고 바르게 나오게 다시 찍거나, 위의 ‘사진 속 언어’가 맞는지 확인해 주세요. 손글씨·붓글씨는 Claude에게 물어보는 편이 정확해요.</p>`) : ''}
       ${r || st.err ? `<div class="section-head">${r && r.lines.length ? `${label(st.dst)}로 번역` : '사진으로 번역'}</div><div class="list" id="tr-links">${linkRows()}</div>
-        <p class="section-foot">사진은 이 기기 안에서 읽어요. 구글 번역·파파고에는 읽은 글자만, Claude에는 이 사진을 보내요. 세로쓰기·손글씨·장식 글꼴은 잘 못 읽을 수 있어요.</p>` : ''}`;
+        <p class="section-foot">사진은 이 기기 안에서 읽어요. 구글 번역·파파고에는 읽은 글자만, Claude에는 이 사진을 보내요. 손글씨·붓글씨·장식 글꼴은 잘 못 읽을 수 있어요.</p>` : ''}`;
   }
   // 메뉴판이면(가격 붙은 줄이 둘 이상) 메뉴 이름으로 음식 사진·이름·설명을 위키백과에서 찾아 보여 준다
   function dishHtml() {
