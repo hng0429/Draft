@@ -81,9 +81,20 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - 🗺 지도에서 하루 동선 + 추천 장소 보기
 - 🤖 Claude 연동: 앱에서 **Claude로 일정 만들기** → Claude가 짠 일정의 JSON 코드 블록을 **Claude 일정 붙여넣기**로 가져오기 (장소 좌표 자동 검색)
 - 🔗 링크 공유: `#import=` 링크를 열면 상대방 앱에 일정이 바로 추가됨
-- 💾 데이터는 기기에만 저장, 백업 파일로 내보내기/불러오기, 일정 텍스트 공유
+- ✈️ 항공편: 편명·출발/도착 공항(IATA)·시각을 등록하면 비행 시간(시간대 반영)과 다음 날 도착(+1)을 계산하고, 도착일에도 ‘도착’ 줄을 보여 줌
+- 🅿️ 인천공항 터미널과 주차대행: 운항 항공사로 T1/T2를 자동 판단하고(직접 변경 가능), 해당 터미널의 **공식 주차대행 예약 페이지**와 접수 장소, ‘출발 3시간 전’ 안내를 표시. 귀국편이 다른 터미널에 도착하면 경고
+- 🚪 게이트: 출발 전날·당일 일정 맨 위에 출발 카드. **게이트 확인**에서 인천공항 출발 현황·Google·네이버·FlightAware를 바로 열거나, **Claude에서 조회** → 답변을 붙여넣으면 시각·터미널·게이트가 자동 반영
+- 🎟 티켓: 탑승권·입장권의 QR 이미지나 PDF를 일정에 연결해 보관. PDF는 기기에서 쪽마다 이미지로 바꿔 오프라인에서도 바로 열리고, 크게 보기는 흰 바탕 + 화면 꺼짐 방지
+- 💾 데이터는 기기에만 저장, 백업 파일로 내보내기/불러오기(티켓 파일 포함), 일정 텍스트 공유
 
 장소 데이터: © OpenStreetMap contributors (Overpass API, Nominatim). API 키가 필요 없습니다.
+
+### 항공편 · 게이트 · 주차대행 참고
+- **인천공항 제2터미널 항공사 (2026년 기준 14개)**: 대한항공·아시아나항공(2026-01-14 이전)·진에어·에어부산·에어서울, 델타·에어프랑스·KLM·가루다인도네시아·샤먼항공·중화항공·아에로멕시코·스칸디나비아항공·버진애틀랜틱. 나머지는 제1터미널이며, 공동운항편은 실제 운항 항공사 기준입니다. 목록은 `docs/flights.js`의 `ICN_T2`에서 고칩니다.
+- **주차대행**: 인천공항 공식 서비스는 예약 필수(현장 접수 불가)이고 맡긴 터미널에서만 차를 찾을 수 있습니다. 링크는 공식 안내 페이지(T1 `airport.kr/ap_ko/960`, T2 `airport.kr/ap_ko/961`)로 연결합니다.
+- **게이트 자동 조회를 하지 않는 이유**: 인천공항 운항 정보 API(공공데이터포털)는 인증키가 필요하고 브라우저에서 직접 부를 수 없어(CORS), 서버 없이 GitHub Pages에서만 도는 이 앱에서는 ‘공식 페이지 열기 + Claude 조회 결과 붙여넣기 + 직접 입력’으로 처리합니다. 완전 자동이 필요하면 키를 숨겨 둘 작은 프록시 서버(예: Cloudflare Workers)를 추가해야 합니다.
+- 공항 좌표·시간대: [mwgg/Airports](https://github.com/mwgg/Airports) (MIT)에서 188개 공항만 추려 `docs/flights.js`에 넣었습니다.
+- PDF 변환: [pdf.js](https://github.com/mozilla/pdf.js) `pdfjs-dist@6.5.438` (Apache-2.0)을 `docs/vendor/pdfjs/`에 넣고, PDF 티켓을 추가할 때만 불러옵니다 (`SOURCE.md` 참고).
 
 ### 디자인: Apple 디자인 규칙 + Liquid Glass
 이 저장소에는 Claude Code 프로젝트 스킬 세 개가 들어 있어, 이 폴더에서 Claude Code를 쓰면 자동으로 로드됩니다.
@@ -98,7 +109,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - **Liquid Glass**: [dashersw/liquid-glass-js](https://github.com/dashersw/liquid-glass-js)(MIT)의 셰이더 구성(그라디언트 틴트·림 라이트·가장자리 굴절광·캡슐 모양)을 실시간 CSS `backdrop-filter`로 옮겨, 탭 바·바 버튼·메뉴·액션 시트·알림·지도 컨트롤에만 썼습니다. 라이브러리 자체는 페이지를 한 번 캡처해 비추는 방식이라 내용이 계속 바뀌는 이 앱에는 넣지 않았습니다. 이유와 대응표: [`references/liquid-glass-js.md`](.claude/skills/apple-hig-web/references/liquid-glass-js.md).
 - 접근성: 모든 글자 4.5:1 이상, Dynamic Type, 다크 모드, 동작 줄이기(크로스페이드), 투명도 줄이기(불투명 재질), 대비 증가를 지원합니다.
 
-파일 구성: `docs/core.js`(데이터·검색·가져오기 로직), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
+파일 구성: `docs/core.js`(데이터·검색·가져오기 로직), `docs/flights.js`(공항·항공사·터미널·주차대행·운항 정보), `docs/tickets.js`(티켓 보관 IndexedDB·PDF 변환), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
 
 ## 배포 (GitHub Pages)
 1. GitHub 저장소 → **Settings → Pages**
@@ -114,5 +125,7 @@ Claude에서 **프로젝트**를 만들고 지침(Custom instructions)에 아래
 - place는 지도에서 검색되는 정확한 장소명(현지 공식 명칭), address는 가능한 한 구체적인 주소
 - lat/lon은 알고 있으면 넣고, 확실하지 않으면 생략
 - 식사·카페 일정도 포함하고, memo에는 추천 메뉴·예약·이동 팁을 짧게 적어줘
-{"tripmate":1,"name":"여행 제목","start":"YYYY-MM-DD","end":"YYYY-MM-DD","items":[{"date":"YYYY-MM-DD","time":"09:00","title":"일정 이름","place":"장소명","address":"주소","lat":0,"lon":0,"memo":"메모"}]}
+- 비행기 이동은 flight 객체로: no(편명), from/to(IATA 공항 코드), arr(도착 현지 시각), arrDate(도착 날짜가 다를 때만). 이때 time은 출발 시각
+- 내가 알려 준 항공편만 flight로 넣고, 편명을 모르면 지어내지 말 것
+{"tripmate":1,"name":"여행 제목","start":"YYYY-MM-DD","end":"YYYY-MM-DD","items":[{"date":"YYYY-MM-DD","time":"09:05","title":"인천 → 나리타","flight":{"no":"KE703","from":"ICN","to":"NRT","arr":"11:30"}},{"date":"YYYY-MM-DD","time":"13:00","title":"일정 이름","place":"장소명","address":"주소","lat":0,"lon":0,"memo":"메모"}]}
 ```

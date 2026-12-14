@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<meta name="description" content="여행 일정표와 위치 기반 음식점·카페·쇼핑 추천">
+<meta name="description" content="여행 일정표 · 항공편과 게이트 · 티켓(QR·PDF) 보관 · 위치 기반 음식점·카페·쇼핑 추천">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -41,6 +41,7 @@
       </div>
     </div>
   </section>
+  <section id="tab-tickets" class="tab" aria-label="티켓"></section>
 </main>
 
 <nav class="tabbar" id="tabbar" role="tablist" aria-label="탭"></nav>
@@ -61,9 +62,12 @@
 <div id="menu-layer" class="menu-layer" hidden><div id="menu" class="menu" role="menu"></div></div>
 <div id="hud" class="hud" hidden role="status" aria-live="polite"></div>
 <input type="file" id="import-file" accept="application/json,.json" hidden>
+<input type="file" id="ticket-file" accept="image/*,application/pdf,.pdf" hidden>
 
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="core.js"></script>
+<script src="flights.js"></script>
+<script src="tickets.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

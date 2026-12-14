@@ -166,7 +166,10 @@ function tripText(t) {
     s += `\n[Day ${i + 1} · ${fmtDate(d)}]\n`;
     if (!items.length) s += '- (일정 없음)\n';
     items.forEach((x) => {
-      s += `${x.time || '--:--'} ${x.title}${x.place ? ` — ${x.place.name}` : ''}\n`;
+      if (x.flight) {
+        const f = x.flight, dt = depTerm(f), at = arrTerm(f);
+        s += `${x.time || '--:--'} ✈️ ${f.no} ${apName(f.from)}${dt ? `(${dt})` : ''} → ${apName(f.to)}${at ? `(${at})` : ''}${f.arr ? ` · ${f.arr} 도착` : ''}${f.gate ? ` · 게이트 ${f.gate}` : ''}\n`;
+      } else s += `${x.time || '--:--'} ${x.title}${x.place ? ` — ${x.place.name}` : ''}\n`;
       if (x.memo) s += `   ${x.memo.replace(/\n/g, '\n   ')}\n`;
     });
   });
@@ -180,13 +183,17 @@ async function shareTrip(t) {
   try { await navigator.clipboard.writeText(text); toast('일정을 복사했어요'); }
   catch { toast('이 브라우저는 공유를 지원하지 않아요', 'err'); }
 }
-function exportData() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+// 백업 파일: 일정 + 이 기기에 보관한 티켓 파일(base64)
+async function exportData() {
+  let tickets = [];
+  try { tickets = await TK.exportAll(); } catch { /* 티켓 없이 저장 */ }
+  const blob = new Blob([JSON.stringify(tickets.length ? { ...state, tickets } : state, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `tripmate-backup-${isoDate(new Date())}.json`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return tickets.length;
 }
 $('#import-file').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
@@ -201,8 +208,12 @@ $('#import-file').addEventListener('change', async (e) => {
       if (i >= 0) state.trips[i] = t; else { state.trips.push(t); added++; }
     });
     if (!state.cur && valid[0]) state.cur = valid[0].id;
+    let tk = 0;
+    if (Array.isArray(data.tickets)) {
+      try { tk = await TK.importAll(data.tickets, new Set(valid.map((t) => t.id))); } catch { /* 일정만 복원 */ }
+    }
     save(); renderAll();
-    toast(`여행 ${valid.length}개를 불러왔어요${added ? ` (새 여행 ${added}개)` : ''}`);
+    toast(`여행 ${valid.length}개를 불러왔어요${added ? ` (새 여행 ${added}개)` : ''}${tk ? ` · 티켓 ${tk}장` : ''}`);
   } catch { toast('올바른 백업 파일이 아니에요', 'err'); }
 });
 
@@ -279,15 +290,18 @@ const FORMAT_GUIDE = `'여행메이트' 앱에 가져올 수 있도록, 일정�
 - place는 지도에서 검색되는 정확한 장소명(현지 공식 명칭), address는 가능한 한 구체적인 주소
 - lat/lon은 알고 있으면 넣고, 확실하지 않으면 생략
 - 식사·카페 일정도 포함하고, memo에는 추천 메뉴·예약·이동 팁을 짧게 적어줘
+- 비행기 이동은 flight 객체로: no(편명, 예 KE703), from/to(IATA 공항 코드), arr(도착 현지 시각 HH:MM), arrDate(도착 날짜가 출발일과 다를 때만). 이때 time은 출발 시각이야
+- 내가 알려 준 항공편만 flight로 넣고, 편명을 모르면 지어내지 말고 flight 없이 일반 일정으로 적어줘
 
 \`\`\`json
-{"tripmate":1,"name":"여행 제목","start":"YYYY-MM-DD","end":"YYYY-MM-DD","items":[{"date":"YYYY-MM-DD","time":"09:00","title":"일정 이름","place":"장소명","address":"주소","lat":0,"lon":0,"memo":"메모"}]}
+{"tripmate":1,"name":"여행 제목","start":"YYYY-MM-DD","end":"YYYY-MM-DD","items":[{"date":"YYYY-MM-DD","time":"09:05","title":"인천 → 나리타","flight":{"no":"KE703","from":"ICN","to":"NRT","arr":"11:30"}},{"date":"YYYY-MM-DD","time":"13:00","title":"일정 이름","place":"장소명","address":"주소","lat":0,"lon":0,"memo":"메모"}]}
 \`\`\``;
 
-function buildPrompt({ dest, start, end, people, style }) {
+function buildPrompt({ dest, start, end, people, style, flights }) {
   const lines = [`${dest ? `${dest} ` : ''}여행 일정을 짜줘.`];
   if (start && end) lines.push(`기간: ${start} ~ ${end}`);
   if (people) lines.push(`인원/동행: ${people}`);
+  if (flights) lines.push(`항공편: ${flights} (공항 도착·출국 수속 시간을 고려해 앞뒤 일정을 잡아줘)`);
   if (style) lines.push(`원하는 스타일: ${style}`);
   lines.push('', '먼저 일정을 보기 좋게 설명해 주고, 마지막에 ' + FORMAT_GUIDE);
   return lines.join('\n');
@@ -334,7 +348,17 @@ function normalizeTrip(t) {
     const placeName = typeof p === 'string' ? p : p && typeof p === 'object' ? p.name : x.location || '';
     const address = String((p && typeof p === 'object' ? p.address : x.address) || '');
     const lat = num(p && typeof p === 'object' ? p.lat : x.lat), lon = num(p && typeof p === 'object' ? p.lon : (x.lon ?? x.lng));
-    const time = String(x.time || '').trim().replace(/^(\d):/, '0$1:');
+    const time = String(x.time || x.dep || '').trim().replace(/^(\d):/, '0$1:');
+    const fl = normFlight(x.flight);
+    if (fl) {
+      // 항공편: 장소는 출발 공항(인천은 터미널) 좌표를 그대로 쓰고 검색하지 않는다
+      const pl = flightPlace(fl);
+      return {
+        date: isDate(x.date) ? x.date : '', time: /^\d{2}:\d{2}$/.test(time) ? time : '',
+        title: flightTitle(fl), memo: String(x.memo || x.note || '').slice(0, 1000), done: !!x.done,
+        flight: fl, q: pl ? { ...pl, exact: true } : null,
+      };
+    }
     return {
       date: isDate(x.date) ? x.date : '',
       time: /^\d{2}:\d{2}$/.test(time) ? time : '',
@@ -357,7 +381,7 @@ function normalizeTrip(t) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function resolvePlaces(items, onProgress) {
-  const todo = items.filter((x) => x.q);
+  const todo = items.filter((x) => x.q && !x.q.exact);
   const cache = new Map();
   let i = 0, lastCall = 0;
   const geo = async (q) => {
@@ -375,6 +399,7 @@ async function resolvePlaces(items, onProgress) {
   for (const x of items) {
     const { q, ...rest } = x;
     if (!q) { out.push({ ...rest, place: null }); continue; }
+    if (q.exact) { out.push({ ...rest, place: { name: q.name, address: q.address || '', lat: q.lat, lon: q.lon } }); continue; }
     onProgress(++i, todo.length);
     const hint = q.lat != null && q.lon != null ? { lat: q.lat, lon: q.lon } : null;
     let g = await geo(q.address ? `${q.name} ${q.address}` : q.name);
@@ -403,7 +428,8 @@ function b64urlDecode(s) {
 function tripLink(t) {
   const data = { tripmate: 1, name: t.name, start: t.start, end: t.end,
     items: t.items.map((x) => ({ date: x.date, time: x.time, title: x.title, memo: x.memo || undefined,
-      ...(x.place ? { place: x.place.name, address: x.place.address || undefined, lat: +x.place.lat.toFixed(6), lon: +x.place.lon.toFixed(6) } : {}) })) };
+      ...(x.flight ? { flight: Object.fromEntries(['no', 'from', 'to', 'arr', 'arrDate', 'term', 'arrTerm', 'seat'].filter((k) => x.flight[k]).map((k) => [k, x.flight[k]])) }
+        : x.place ? { place: x.place.name, address: x.place.address || undefined, lat: +x.place.lat.toFixed(6), lon: +x.place.lon.toFixed(6) } : {}) })) };
   return location.origin + location.pathname + '#import=' + b64urlEncode(JSON.stringify(data));
 }
 async function shareLink(t) {

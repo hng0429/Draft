@@ -311,6 +311,104 @@ select.pill-input { max-width: 62vw; text-align-last: center; }
 .install .x { color: var(--label-3); width: 30px; height: 30px; display: grid; place-items: center; }
 .install .x .i { width: 22px; height: 22px; }
 
+/* ---------- 항공편 ---------- */
+.item .t .fl { width: 17px; height: 17px; color: var(--tint); stroke-width: 1.7; }
+.tkb { display: inline-grid; place-items: center; color: var(--tint); margin-left: 1px; }
+.tkb .i { width: 16px; height: 16px; }
+/* 오늘·내일 출발 카드 */
+.list.depart { margin-bottom: 16px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.list.depart.today { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.row.dep-head { --inset: 58px; }
+.dep-head .c b { font-weight: 600; }
+.dep-head .gate { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 66px; padding: 5px 8px; border-radius: 10px; background: var(--fill-3); }
+.dep-head .gate small { font-size: var(--t-cap2); font-weight: 600; color: var(--label-2); }
+.dep-head .gate b { font-size: var(--t-title3); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--label-2); }
+.dep-head .gate.on { background: var(--accent-fill); }
+.dep-head .gate.on small, .dep-head .gate.on b { color: #fff; }
+.row.dep-acts { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 10px; padding-bottom: 14px; }
+.dep-msg { font-size: var(--t-foot); color: var(--label-2); line-height: 1.35; }
+.dep-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn.sm { min-height: 36px; padding: 0 14px; font-size: var(--t-sub); gap: 5px; }
+.btn.sm .i { width: 17px; height: 17px; }
+/* 탑승권 모양 요약 */
+.board { padding: 16px 16px 0; }
+.bp { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 8px; padding-bottom: 14px; }
+.bp-end { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.bp-end.r { align-items: flex-end; text-align: right; }
+.bp-end .code { font-size: 2.1rem; font-weight: 700; line-height: 1.05; letter-spacing: .01em; }
+.bp-end .nm { font-size: var(--t-sub); color: var(--label-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-end .tm { margin-top: 6px; font-size: var(--t-callout); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bp-end .tm sup { margin-left: 2px; font-size: var(--t-cap2); color: var(--red-text); }
+.bp-end small { font-size: var(--t-foot); color: var(--label-2); }
+.bp-mid { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 8px; color: var(--accent); }
+.bp-mid .i { width: 26px; height: 26px; }
+.bp-mid small { font-size: var(--t-cap); color: var(--label-2); white-space: nowrap; }
+.bp-row { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 -16px; border-top: 1px dashed var(--sep); }
+.bp-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 16px 12px; }
+.bp-row > div + div { border-left: .5px solid var(--sep); }
+.bp-row small { font-size: var(--t-cap); font-weight: 600; color: var(--label-2); }
+.bp-row b { font-size: var(--t-title3); font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-row b.dim { font-weight: 500; color: var(--label-2); }
+.row.link { --inset: 50px; color: var(--label); }
+.row.link .chev, .row.tint .chev { width: 15px; height: 15px; stroke-width: 2.2; }
+.row.note { --inset: 50px; align-items: flex-start; }
+.row.note .c small { display: block; -webkit-line-clamp: unset; }
+.row .lead.warn { color: var(--orange); }
+.row .aside { flex: none; font-size: var(--t-sub); color: var(--label-2); }
+/* 항공편 편집 */
+.upper, .pill-input.code { text-transform: uppercase; }
+.upper::placeholder, .pill-input.code::placeholder { text-transform: none; }
+.pill-input.code { min-width: 0; width: 76px; font-weight: 600; letter-spacing: .04em; }
+.row.kv input.pill-input.upper { width: 124px; }
+.ap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ap small { font-size: var(--t-sub); color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.seg-cell { padding: 8px 12px; }
+.seg.wide { flex: 1; }
+.seg.wide button { height: 32px; font-size: var(--t-sub); }
+
+/* ---------- 티켓 ---------- */
+.row.tk { --inset: 72px; }
+.tk-th { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 8px; object-fit: cover; object-position: top; background: #fff; color: rgba(60, 60, 67, .73); box-shadow: 0 0 0 .5px var(--sep); }
+.tk-th .i { width: 22px; height: 22px; }
+.row.tk .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-prev { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 4px 16px 20px; font-size: var(--t-sub); color: var(--label-2); }
+.tk-prev img { max-width: min(72%, 300px); max-height: 34vh; border-radius: 10px; background: #fff; box-shadow: 0 2px 12px rgba(0, 0, 0, .12), 0 0 0 .5px var(--sep); }
+.tk-prev .loading { padding: 28px 0; }
+.tk-err { display: flex; align-items: center; gap: 8px; padding: 20px 16px; font-size: var(--t-sub); color: var(--label-2); line-height: 1.4; }
+.tk-err .i { width: 22px; height: 22px; color: var(--orange); }
+.hint .i { width: 14px; height: 14px; vertical-align: -2px; }
+
+/* 크게 보기: QR이 잘 읽히도록 다크 모드에서도 흰 바탕 */
+.viewer {
+  --tint: #0062CE; --accent: #007AFF; --label: #000; --label-2: rgba(60, 60, 67, .73); --label-3: rgba(60, 60, 67, .3);
+  --sep: rgba(60, 60, 67, .29); --fill-3: rgba(118, 118, 128, .12); --highlight: #D1D1D6;
+  --glass-bg: rgba(255, 255, 255, .7); --glass-top: rgba(255, 255, 255, .34); --glass-bottom: rgba(179, 179, 179, .1);
+  --glass-rim: rgba(255, 255, 255, .9); --glass-edge: rgba(255, 255, 255, .35); --glass-line: rgba(0, 0, 0, .08);
+  --glass-shadow: 0 4px 16px rgba(0, 0, 0, .1);
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column;
+  background: #fff; color: #000; color-scheme: light;
+  opacity: 0; transform: scale(.97); transition: opacity .25s ease-out, transform .35s var(--ease);
+}
+.viewer.open { opacity: 1; transform: none; }
+body.viewer-open { overflow: hidden; }
+.vw-bar { flex: none; display: grid; grid-template-columns: minmax(64px, auto) 1fr minmax(64px, auto); align-items: center; gap: 6px; padding: var(--nav-top) 8px 6px; border-bottom: .5px solid var(--sep); }
+.vw-bar .nav-glass { justify-self: end; }
+.vw-title { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+.vw-title b { max-width: 100%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-title small { max-width: 100%; font-size: var(--t-foot); color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-body { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 16px 12px calc(28px + var(--safe-b)); }
+.vw-body img { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto 16px; border-radius: 4px; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .12); cursor: zoom-in; -webkit-user-select: none; user-select: none; }
+.viewer.zoom .vw-body img { width: 200%; max-width: none; cursor: zoom-out; }
+.viewer .loading { padding-top: 28vh; }
+.vw-tip {
+  position: absolute; left: 50%; bottom: calc(16px + var(--safe-b)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 999px;
+  background: rgba(0, 0, 0, .78); color: #fff; font-size: var(--t-foot); font-weight: 600; white-space: nowrap;
+  pointer-events: none; transition: opacity .4s ease-out;
+}
+.vw-tip .i { width: 18px; height: 18px; color: #FFD60A; }
+.viewer.tip-hide .vw-tip { opacity: 0; }
+
 /* ---------- buttons ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -513,7 +611,7 @@ select.pill-input { max-width: 62vw; text-align-last: center; }
 /* ---------- HUD: 위에서 내려와 위로 사라진다 ---------- */
 .hud {
   position: fixed; left: 50%; top: calc(var(--safe-t) + 8px); z-index: 300;
-  display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px);
+  display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px);
   padding: 11px 18px 11px 14px; border-radius: 999px;
   font-size: var(--t-sub); font-weight: 600;
   transform: translate(-50%, calc(-100% - var(--safe-t) - 20px)); transition: transform .5s var(--ease);
@@ -555,7 +653,7 @@ select.pill-input { max-width: 62vw; text-align-last: center; }
 
 /* ---------- wide screens ---------- */
 @media (min-width: 720px) {
-  #tab-plan, #tab-near { max-width: 680px; margin: 0 auto; }
+  #tab-plan, #tab-near, #tab-tickets { max-width: 680px; margin: 0 auto; }
   .daystrip { justify-content: flex-start; }
 }
 
@@ -569,6 +667,7 @@ select.pill-input { max-width: 62vw; text-align-last: center; }
   .menu { transform: none; transition: opacity .2s ease; }
   .hud { transform: translate(-50%, 0); opacity: 0; transition: opacity .2s ease; }
   .hud.show { opacity: 1; }
+  .viewer { transform: none; }
 }
 
 /* ---------- 투명도 줄이기: 유리 → 불투명 ---------- */

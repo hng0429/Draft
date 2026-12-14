@@ -79,6 +79,15 @@ const P = {
   scope: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
   text: '<path d="M5 6h14M5 10.5h14M5 15h9"/>',
+  ticket: '<path d="M3 9.2V7.5A1.5 1.5 0 0 1 4.5 6h15A1.5 1.5 0 0 1 21 7.5v1.7a2.8 2.8 0 0 0 0 5.6v1.7a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5v-1.7a2.8 2.8 0 0 0 0-5.6z"/><path d="M15 7.5v1.5M15 11.25v1.5M15 15v1.5"/>',
+  'ticket.fill': '<path d="M3 9.2V7.5A1.5 1.5 0 0 1 4.5 6h15A1.5 1.5 0 0 1 21 7.5v1.7a2.8 2.8 0 0 0 0 5.6v1.7a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5v-1.7a2.8 2.8 0 0 0 0-5.6z" fill="currentColor"/>',
+  car: '<path d="M4 15.5v-3.3L6.1 7.6A2 2 0 0 1 7.9 6.4h8.2a2 2 0 0 1 1.8 1.2l2.1 4.6v3.3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4.4 12.2h15.2M6.5 16.5v2M17.5 16.5v2M7 14h1.5M15.5 14H17"/>',
+  doc: '<path d="M6.5 3.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M13.5 3.5v4h4"/>',
+  qrcode: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 19.8v.2M19.8 14h.2"/>',
+  'exclamation.triangle': '<path d="M12 4.2 2.8 19.5h18.4z"/><path d="M12 10v4.3M12 17.1v.1"/>',
+  'arrow.up.right': '<path d="M7 17 17 7M9 7h8v8"/>',
+  'sun.max': '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
+  'ellipsis': F('M5.3 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M15.7 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0'),
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;
 const spinner = (cls = '') => `<span class="spinner ${cls}" role="progressbar" aria-label="불러오는 중">${[...Array(8)].map((_, i) => `<i style="transform:rotate(${i * 45}deg);opacity:${(1 - ((8 - i) % 8) * 0.11).toFixed(2)}"></i>`).join('')}</span>`;
@@ -163,8 +172,9 @@ function openSheet({ title = '', left = '', right = '', body = '', large = false
   $('#sheet-right').innerHTML = right;
   $('#sheet-nav').hidden = !(title || left || right);
   $('#sheet-body').innerHTML = body;
-  $('#sheet-body').scrollTop = 0;
   ov.hidden = false;
+  // 숨김 상태에서는 스크롤 위치를 바꿀 수 없어서, 보이게 한 뒤에 맨 위로
+  $('#sheet-body').scrollTop = 0;
   ov.classList.add('open'); ov.classList.remove('closing');
   document.body.classList.add('sheet-open');
   if (onMount) onMount($('#sheet-body'));
@@ -213,6 +223,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('#menu-layer').hidden) closeMenu();
   else if (!$('#sheet').hidden) closeSheet();
+  else if (viewer) closeViewer();
 });
 // 헤더를 끌어서 닫기: 손가락과 1:1, 위로는 고무줄 저항, 놓으면 속도를 이어받아 닫히거나 제자리로.
 // 닫히는 도중에 다시 잡으면 그 자리에서 이어서 끌 수 있다.
@@ -323,7 +334,7 @@ $('#menu-layer').addEventListener('click', (e) => {
 });
 
 /* ---------- 내비게이션 바 · 탭 ---------- */
-const TABS = [['plan', '일정', 'calendar'], ['near', '주변 추천', 'fork.knife'], ['map', '지도', 'map']];
+const TABS = [['plan', '일정', 'calendar'], ['near', '주변 추천', 'fork.knife'], ['map', '지도', 'map'], ['tickets', '티켓', 'ticket']];
 function renderTabbar() {
   const bar = $('#tabbar');
   bar.innerHTML = TABS.map(([k, l, ic]) => `<button role="tab" data-tab="${k}" aria-selected="${k === ui.tab}">
@@ -352,6 +363,9 @@ function renderNav() {
   } else if (ui.tab === 'near') {
     T.textContent = '주변 추천';
     R.innerHTML = group(ui.searched ? `<button class="nav-icon" data-a="refresh" aria-label="다시 찾기">${icon('refresh')}</button>` : '');
+  } else if (ui.tab === 'tickets') {
+    T.textContent = '티켓';
+    R.innerHTML = group(t ? `<button class="nav-icon" data-a="add-ticket" aria-label="티켓 추가">${icon('plus')}</button>` : '');
   }
   onScroll();
 }
@@ -359,7 +373,8 @@ $('#navbar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
   if (b.dataset.a === 'more') mainMenu(b);
-  if (b.dataset.a === 'add') editItem(null);
+  if (b.dataset.a === 'add') addMenu(b);
+  if (b.dataset.a === 'add-ticket') addTicket();
   if (b.dataset.a === 'refresh') search();
 });
 
@@ -387,9 +402,16 @@ function switchTab(tab) {
   if (tab === 'plan') renderPlan();
   if (tab === 'near') renderNear();
   if (tab === 'map') renderMap();
+  if (tab === 'tickets') renderTickets();
   renderNav();
 }
 function renderAll() { switchTab(ui.tab); }
+// 스크롤 위치를 유지한 채 현재 탭만 다시 그린다 (티켓 저장소가 늦게 열렸을 때 등)
+function refreshView() {
+  if (ui.tab === 'plan') renderPlan();
+  if (ui.tab === 'tickets') renderTickets();
+  if (ui.tab === 'map') renderMap();
+}
 
 /* ---------- 메뉴 ---------- */
 function mainMenu(anchor) {
@@ -406,12 +428,19 @@ function mainMenu(anchor) {
     ] : [],
     [{ label: '새 여행', icon: 'plus', run: () => editTrip(null) }],
     [
-      { label: '백업 파일 저장', icon: 'tray.up', run: () => { exportData(); toast('백업 파일을 저장했어요'); } },
+      { label: '백업 파일 저장', icon: 'tray.up', run: async () => { const n = await exportData(); toast(n ? `백업 파일을 저장했어요 (티켓 ${n}장 포함)` : '백업 파일을 저장했어요'); } },
       { label: '백업 파일 불러오기', icon: 'tray.down', run: () => $('#import-file').click() },
     ],
     [{ label: '도움말', icon: 'info.circle', run: about }],
     t ? [{ label: '여행 삭제', icon: 'trash', role: 'destructive', run: () => deleteTrip(t) }] : [],
   ]);
+}
+function addMenu(anchor) {
+  showMenu(anchor, [[
+    { label: '일정 추가', icon: 'calendar.plus', run: () => editItem(null) },
+    { label: '항공편 추가', icon: 'airplane', run: () => editFlight(null) },
+    { label: '티켓 추가', sub: 'QR 이미지 · PDF', icon: 'ticket', run: () => addTicket() },
+  ]]);
 }
 function tripMenu(anchor) {
   const cur = trip();
@@ -465,7 +494,9 @@ function editTrip(t) {
   });
 }
 async function deleteTrip(t) {
-  if (!(await confirmDestructive(`'${t.name}' 여행과 모든 일정이 삭제됩니다.`, '여행 삭제'))) return;
+  const n = TK.forTrip(t.id).length;
+  if (!(await confirmDestructive(`'${t.name}' 여행과 모든 일정${n ? `, 티켓 ${n}장이` : '이'} 삭제됩니다.`, '여행 삭제'))) return;
+  TK.removeTrip(t.id).catch(() => {});
   state.trips = state.trips.filter((x) => x.id !== t.id);
   state.cur = state.trips[0]?.id || null; ui.day = null; ui.results = []; ui.searched = false; ui.origin = 'gps';
   save(); closeSheet(); renderAll();
@@ -527,8 +558,17 @@ function renderPlan() {
   }).join('');
 
   const items = (ui.day === 'other' ? orphans : t.items.filter((x) => x.date === ui.day)).sort(sortItems);
+  // 밤 비행처럼 다른 날 도착하는 편은 도착일에도 '도착' 줄로 보여 준다
+  const arrivals = ui.day === 'other' ? [] : t.items.filter((x) => x.flight && x.flight.arrDate === ui.day && x.date !== ui.day);
+  const entries = [...items.map((x) => ({ x, time: x.time })), ...arrivals.map((x) => ({ x, time: x.flight.arr, arr: true }))]
+    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
   let prev = null;
-  const rows = items.map((x) => {
+  const rows = entries.map(({ x, arr }) => {
+    if (x.flight) {
+      const html = flightRow(x, arr);
+      prev = arrivalPoint(x.flight) || prev;
+      return html;
+    }
     let walk = '';
     if (prev && x.place) {
       const m = distM(prev, x.place);
@@ -536,10 +576,10 @@ function renderPlan() {
     }
     if (x.place) prev = x.place;
     const tm = fmtTime(x.time);
-    return `<button class="row item${x.done ? ' done' : ''}" data-item="${x.id}">
+    return `<button class="row item${x.done ? ' done' : ''}" data-item="${esc(x.id)}">
       <span class="tm">${tm ? `<small>${tm.ap}</small><b>${tm.hm}</b>` : '<small>시간</small><b>미정</b>'}</span>
       <span class="c">
-        <span class="t">${x.done ? icon('checkmark.circle.fill', 'ok') : ''}${esc(x.title)}</span>
+        <span class="t">${x.done ? icon('checkmark.circle.fill', 'ok') : ''}${esc(x.title)}${tkBadge(x)}</span>
         ${x.place ? `<span class="s">${icon('mappin')}<span>${esc(x.place.name)}</span></span>` : ''}
         ${x.memo ? `<span class="m">${esc(x.memo.split('\n')[0])}</span>` : ''}
         ${walk ? `<span class="w">${icon('figure.walk')}${walk}</span>` : ''}
@@ -555,13 +595,14 @@ function renderPlan() {
       <p class="lt-sub">${fmtRange(t)} · ${days.length}일</p>
     </div>
     ${installCard()}
+    ${departCards(t)}
     <div class="strip-wrap" id="strip-wrap"><div class="daystrip" id="daystrip" role="group" aria-label="날짜 선택">${strip}</div></div>
     <div class="section-head prominent">
       <span class="h">${ui.day === 'other' ? '기간 외 일정' : `Day ${di + 1}`}</span>
       <span class="s">${ui.day === 'other' ? '여행 기간 밖의 날짜' : fmtLongDate(ui.day)}</span>
     </div>
-    <div class="list">${rows}<button class="row add" data-a="add">${icon('plus.circle.fill')}일정 추가</button></div>
-    ${items.length ? '' : '<p class="section-foot">이 날은 아직 일정이 없어요. 오른쪽 위 ＋ 버튼이나 Claude로 일정을 채워 보세요.</p>'}`;
+    <div class="list">${rows}<button class="row add" data-a="add">${icon('plus.circle.fill')}일정 추가</button><button class="row add" data-a="add-flight">${icon('airplane')}항공편 추가</button></div>
+    ${entries.length ? '' : '<p class="section-foot">이 날은 아직 일정이 없어요. 일정이나 항공편을 추가하거나 Claude로 일정을 채워 보세요.</p>'}`;
   const sel = el.querySelector('.day.sel');
   if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
@@ -575,6 +616,9 @@ $('#tab-plan').addEventListener('click', (e) => {
   if (!b) return;
   switch (b.dataset.a) {
     case 'add': editItem(null); break;
+    case 'add-flight': editFlight(null); break;
+    case 'gate': { const x = findItem(b.dataset.id); if (x) gateSheet(x); break; }
+    case 'boarding': { const tk = TK.forItem(b.dataset.id)[0]; if (tk) openViewer(tk.id); break; }
     case 'trip-menu': tripMenu(b); break;
     case 'new-trip': editTrip(null); break;
     case 'claude': claudeSheet(); break;
@@ -588,6 +632,7 @@ $('#tab-plan').addEventListener('click', (e) => {
 
 /* ---------- 일정 상세 (캘린더 이벤트 / 지도 장소 카드 스타일) ---------- */
 function openItemDetail(it) {
+  if (it.flight) { openFlightDetail(it); return; }
   const t = trip();
   const di = dayIndex(t, it.date);
   const tm = fmtTime(it.time);
@@ -607,20 +652,16 @@ function openItemDetail(it) {
         ${it.place ? `<div class="row info"><span class="k">장소</span><span class="v">${esc(it.place.name)}${it.place.address ? `<small>${esc(it.place.address)}</small>` : ''}</span></div>` : ''}
         ${it.memo ? `<div class="row info"><span class="k">메모</span><span class="v">${esc(it.memo)}</span></div>` : ''}
       </div>` : ''}
+      ${ticketSection(it)}
       <div class="list"><button class="row destructive" id="d-del">일정 삭제</button></div>`,
-    onMount: () => {
+    onMount: (body) => {
       $('#d-edit').onclick = () => editItem(it);
+      $('[data-a="add-tk"]', body).onclick = () => addTicket({ itemId: it.id });
       $('#d-done').onclick = () => {
         it.done = !it.done; save(); haptic(); renderPlan(); openItemDetail(it);
         toast(it.done ? '완료로 표시했어요' : '완료를 취소했어요');
       };
-      $('#d-del').onclick = async () => {
-        if (!(await confirmDestructive('이 일정을 삭제할까요?', '일정 삭제'))) return;
-        t.items = t.items.filter((x) => x.id !== it.id);
-        if (ui.origin === it.id) ui.origin = 'gps';
-        save(); closeSheet(); renderPlan();
-        toast('일정을 삭제했어요');
-      };
+      $('#d-del').onclick = () => deleteItem(it, '이 일정을 삭제할까요?', '일정 삭제');
       if (!it.place) return;
       $('#d-nav').onclick = () => openNav(it.place, it.place.name);
       $('#d-map').onclick = () => { closeSheet(); ui.focus = { lat: it.place.lat, lon: it.place.lon }; ui.day = it.date; switchTab('map'); };
@@ -643,8 +684,356 @@ function openNav(p, name) {
   });
 }
 
+/* ---------- 항공편 ---------- */
+const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const fromMin = (m) => `${pad(Math.floor((((m % 1440) + 1440) % 1440) / 60))}:${pad((((m % 1440) + 1440) % 1440) % 60)}`;
+function fmtStamp(ms) {
+  const d = new Date(ms), tm = fmtTime(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
+  return `${isoDate(d) === isoDate(new Date()) ? '오늘' : fmtDate(isoDate(d))} ${tm.ap} ${tm.hm}`;
+}
+const shiftLabel = (n) => (n ? ` (${n > 0 ? '+' : '−'}${Math.abs(n)}일)` : '');
+function tkBadge(x) {
+  const n = TK.forItem(x.id).length;
+  return n ? `<span class="tkb" role="img" aria-label="티켓 ${n}장">${icon('ticket')}</span>` : '';
+}
+// 일정 목록의 항공편 줄. arr=true 이면 도착일에 보이는 '도착' 줄
+function flightRow(x, arr = false) {
+  const f = x.flight;
+  const tm = fmtTime(arr ? f.arr : x.time), ta = fmtTime(f.arr);
+  const dt = depTerm(f), at = arrTerm(f);
+  const dur = flightMinutes(x), sh = dayShift(x);
+  const air = airlineOf(f.no);
+  const sub = arr
+    ? [f.no, `${apName(f.to)}${at ? ` ${at}` : ''} 도착`].join(' · ')
+    : [f.no, air, dt ? `${apName(f.from)} ${dt}` : '', f.gate ? `게이트 ${f.gate}` : ''].filter(Boolean).join(' · ');
+  const third = arr ? `${fmtDate(x.date)} 출발한 편`
+    : ta ? `도착 ${ta.ap} ${ta.hm}${shiftLabel(sh)}${dur ? ` · ${fmtDur(dur)}` : ''}` : '도착 시각 미정';
+  return `<button class="row item flight${x.done ? ' done' : ''}" data-item="${esc(x.id)}">
+    <span class="tm">${tm ? `<small>${tm.ap}</small><b>${tm.hm}</b>` : '<small>시간</small><b>미정</b>'}</span>
+    <span class="c">
+      <span class="t">${x.done ? icon('checkmark.circle.fill', 'ok') : icon('airplane', 'fl')}${arr ? '도착 · ' : ''}${esc(apName(f.from))} → ${esc(apName(f.to))}${tkBadge(x)}</span>
+      <span class="s"><span>${esc(sub)}</span></span>
+      <span class="w">${icon('clock')}${esc(third)}</span>
+    </span>
+    ${icon('chevron.right', 'chev')}
+  </button>`;
+}
+
+// 오늘·내일 출발하는 항공편 카드: 게이트 · 탑승권 · 주차대행을 한 번에
+function departCards(t) {
+  const today = isoDate(new Date());
+  return upcomingFlights(t, 1).slice(0, 2).map((x) => {
+    const f = x.flight, isToday = x.date === today;
+    const dt = depTerm(f), tm = fmtTime(x.time);
+    const valet = f.from === 'ICN' ? VALET[dt] : null;
+    const hasTk = TK.forItem(x.id).length > 0;
+    const msg = f.gate
+      ? (f.gateAt ? `게이트 정보 ${fmtStamp(f.gateAt)} 업데이트 · 바뀔 수 있으니 공항 안내도 확인하세요` : '게이트는 바뀔 수 있으니 공항 안내도 확인하세요')
+      : (isToday ? '탑승 게이트가 아직 없어요. ‘게이트 확인’으로 찾아 입력해 두세요.' : '게이트는 보통 출발 당일에 정해져요. 내일 다시 확인하세요.');
+    return `<div class="list depart${isToday ? ' today' : ''}">
+      <button class="row dep-head" data-item="${esc(x.id)}">
+        <span class="sq" style="--c:var(--accent-fill)">${icon('airplane')}</span>
+        <span class="c"><b>${isToday ? '오늘' : '내일'} 출발 · ${esc(f.no)}</b>
+          <small>${esc(apName(f.from))}${dt ? ` ${esc(dt)}` : ''} → ${esc(apName(f.to))}<br>${tm ? `${tm.ap} ${tm.hm} 출발` : '출발 시각 미정'}${airlineOf(f.no) ? ` · ${esc(airlineOf(f.no))}` : ''}</small></span>
+        <span class="gate${f.gate ? ' on' : ''}"><small>게이트</small><b>${esc(f.gate || '미정')}</b></span>
+      </button>
+      <div class="row dep-acts">
+        <span class="dep-msg">${esc(msg)}</span>
+        <span class="dep-btns">
+          <button class="btn tinted capsule sm" data-a="gate" data-id="${esc(x.id)}">${icon('refresh')}게이트 확인</button>
+          ${hasTk ? `<button class="btn tinted capsule sm" data-a="boarding" data-id="${esc(x.id)}">${icon('ticket')}탑승권</button>` : ''}
+          ${valet ? `<a class="btn tinted capsule sm" href="${esc(valet.url)}" target="_blank" rel="noopener">${icon('car')}주차대행</a>` : ''}
+        </span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function ticketSection(it) {
+  const tks = TK.forItem(it.id);
+  return `<div class="section-head">티켓</div>
+    <div class="list">${tks.map((m) => ticketRow(m)).join('')}
+      <button class="row tint" data-a="add-tk">${icon('plus.circle.fill', 'lead')}<span class="c"><span>티켓 추가</span></span><small class="aside">QR 이미지 · PDF</small></button></div>`;
+}
+
+// 항공편 상세: 탑승권 모양 요약 + 게이트 확인 + 인천공항 주차대행
+function openFlightDetail(it) {
+  const t = trip();
+  const f = it.flight;
+  const di = dayIndex(t, it.date);
+  const dt = depTerm(f), at = arrTerm(f);
+  const td = fmtTime(it.time), ta = fmtTime(f.arr);
+  const dur = flightMinutes(it), sh = dayShift(it);
+  const tks = TK.forItem(it.id);
+  const meta = [airlineOf(f.no), f.no, di >= 0 ? `Day ${di + 1}` : '기간 외', fmtLongDate(it.date)].filter(Boolean).join(' · ');
+  const end = (code, time, term, right) => `<div class="bp-end${right ? ' r' : ''}">
+      <span class="code">${esc(code || '———')}</span><span class="nm">${esc(apName(code))}</span>
+      <b class="tm">${time ? `${time.ap} ${time.hm}` : '시간 미정'}${right && sh ? `<sup>${sh > 0 ? '+' : '−'}${Math.abs(sh)}</sup>` : ''}</b>
+      <small>${term ? `터미널 ${esc(term)}` : '&nbsp;'}</small></div>`;
+
+  let valet = '';
+  if (f.from === 'ICN') {
+    const v = VALET[dt];
+    const ret = returnToICN(t, it);
+    const rt = ret ? arrTerm(ret.flight) : '';
+    let by = '';
+    if (it.time) { const m = toMin(it.time) - 180; const bt = fmtTime(fromMin(m)); by = `${m < 0 ? '전날 ' : ''}${bt.ap} ${bt.hm}`; }
+    valet = `<div class="section-head"><span>인천공항 주차대행 · ${dt === 'T2' ? '제2' : '제1'}여객터미널</span></div>
+      <div class="list">
+        <a class="row link" href="${esc(v.url)}" target="_blank" rel="noopener" id="d-valet">${icon('car', 'lead tint')}<span class="c"><span>공식 주차대행 예약</span><small>접수: ${esc(v.where)}</small></span>${icon('arrow.up.right', 'chev')}</a>
+        ${ret && rt !== dt ? `<div class="row note">${icon('exclamation.triangle', 'lead warn')}<span class="c"><span>귀국편 ${esc(ret.flight.no)}은 ${rt} 도착이에요</span><small>주차대행 차량은 맡긴 ${dt}에서만 찾을 수 있어요. 도착 후 터미널 간 무료 셔틀버스로 ${dt}까지 이동하세요.</small></span></div>` : ''}
+      </div>
+      <p class="section-foot">예약 필수이며 현장 접수는 안 돼요.${by ? ` 출발 3시간 전(${by})쯤 맡기도록 예약하면 여유 있어요.` : ''} 요금·운영 시간은 공식 페이지에서 확인하세요.</p>`;
+  } else if (f.to === 'ICN') {
+    const out = t.items.filter((x) => x.flight && x.flight.from === 'ICN' && sortItems(x, it) < 0).sort(sortItems).pop();
+    if (out) {
+      const ot = depTerm(out.flight);
+      valet = `<div class="section-head">주차대행 차량 찾기</div>
+        <div class="list"><a class="row link" href="${esc(VALET[ot].url)}" target="_blank" rel="noopener">${icon('car', 'lead tint')}<span class="c"><span>${ot} 주차대행에서 차량 인수</span>
+          <small>${at !== ot ? `이 편은 ${at}에 도착해요. 출국 때 ${ot}에 차를 맡겼다면 터미널 간 셔틀버스로 이동하세요.` : `출국 때 ${ot}에 맡긴 차량은 같은 터미널에서 찾아요.`}</small></span>${icon('arrow.up.right', 'chev')}</a></div>`;
+    }
+  }
+
+  openSheet({
+    left: cancelBtn('닫기'),
+    right: '<button class="nav-btn" id="d-edit">편집</button>',
+    large: true,
+    body: `
+      <div class="detail-head"><h2>${esc(apName(f.from))} → ${esc(apName(f.to))}</h2><p>${esc(meta)}</p></div>
+      <div class="list board">
+        <div class="bp">${end(f.from, td, dt, false)}
+          <div class="bp-mid">${icon('airplane')}<small>${dur ? fmtDur(dur) : ''}</small></div>
+          ${end(f.to, ta, at, true)}</div>
+        <div class="bp-row">
+          <div><small>게이트</small><b class="${f.gate ? '' : 'dim'}">${esc(f.gate || '미정')}</b></div>
+          <div><small>좌석</small><b class="${f.seat ? '' : 'dim'}">${esc(f.seat || '—')}</b></div>
+          <div><small>예약번호</small><b class="${f.pnr ? '' : 'dim'}">${esc(f.pnr || '—')}</b></div>
+        </div>
+      </div>
+      <p class="section-foot">${f.gateAt ? `게이트 ${fmtStamp(f.gateAt)} 업데이트. ` : ''}${f.status ? `운항 상태: ${esc(f.status)}. ` : ''}시각은 각 공항의 현지 시각이에요.${f.from === 'ICN' || f.to === 'ICN' ? ' 공동운항편은 실제 운항 항공사의 터미널을 이용해요.' : ''}</p>
+      <div class="tiles">
+        <button class="tile primary" id="d-gate">${icon('refresh')}게이트 확인</button>
+        ${it.place ? `<button class="tile" id="d-nav">${icon('directions')}공항 길찾기</button>` : ''}
+        <button class="tile" id="d-tk">${icon('ticket')}${tks.length ? '탑승권' : '티켓 추가'}</button>
+        <button class="tile" id="d-done">${icon(it.done ? 'arrow.uturn' : 'checkmark.circle')}${it.done ? '완료 취소' : '완료'}</button>
+      </div>
+      ${valet}
+      ${ticketSection(it)}
+      ${it.memo ? `<div class="list"><div class="row info"><span class="k">메모</span><span class="v">${esc(it.memo)}</span></div></div>` : ''}
+      <div class="list"><button class="row destructive" id="d-del">항공편 삭제</button></div>`,
+    onMount: (body) => {
+      $('#d-edit').onclick = () => editFlight(it);
+      $('#d-gate').onclick = () => gateSheet(it);
+      if (it.place) $('#d-nav').onclick = () => openNav(it.place, it.place.name);
+      $('#d-tk').onclick = () => (tks.length ? openViewer(tks[0].id) : addTicket({ itemId: it.id }));
+      $('[data-a="add-tk"]', body).onclick = () => addTicket({ itemId: it.id });
+      $('#d-done').onclick = () => {
+        it.done = !it.done; save(); haptic(); renderPlan(); openFlightDetail(it);
+        toast(it.done ? '완료로 표시했어요' : '완료를 취소했어요');
+      };
+      $('#d-del').onclick = () => deleteItem(it, '이 항공편을 삭제할까요?', '항공편 삭제');
+    },
+  });
+}
+
+async function deleteItem(it, message, label) {
+  const t = trip();
+  if (!(await confirmDestructive(message, label))) return;
+  t.items = t.items.filter((x) => x.id !== it.id);
+  if (ui.origin === it.id) ui.origin = 'gps';
+  TK.unlinkItem(it.id).catch(() => {});
+  save(); closeSheet(); refreshView();
+  toast(label === '항공편 삭제' ? '항공편을 삭제했어요' : '일정을 삭제했어요');
+}
+
+const segHTML = (opts, v) => {
+  const i = Math.max(0, opts.findIndex(([val]) => val === v));
+  return `<div class="seg wide" role="radiogroup" style="--n:${opts.length};--i:${i}">${opts.map(([val, l]) => `<button type="button" role="radio" data-v="${val}" aria-checked="${val === v}">${l}</button>`).join('')}</div>`;
+};
+const iata = (v) => { const s = String(v || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(s) ? s : ''; };
+
+function editFlight(item, preset = {}) {
+  const t = trip();
+  if (!t) return;
+  const isNew = !item;
+  const days = tripDays(t);
+  const f0 = item ? { ...item.flight } : { no: '', from: 'ICN', to: '', arr: '', arrDate: '', term: '', arrTerm: '', gate: '', gateAt: 0, status: '', seat: '', pnr: '' };
+  const d = { date: item ? item.date : (days.includes(ui.day) ? ui.day : days[0]), time: item ? item.time : '', memo: item ? item.memo : '', ...preset };
+  const shift0 = f0.arrDate ? Math.round((parseDate(f0.arrDate) - parseDate(d.date)) / 86400000) : 0;
+  const dateOpts = days.map((x, i) => `<option value="${x}" ${x === d.date ? 'selected' : ''}>Day ${i + 1} · ${fmtDate(x)}</option>`).join('')
+    + (days.includes(d.date) ? '' : `<option value="${esc(d.date)}" selected>기간 외 (${esc(d.date)})</option>`);
+  const side0 = f0.from === 'ICN' ? 'dep' : f0.to === 'ICN' ? 'arr' : '';
+  const t0 = side0 === 'dep' ? f0.term : side0 === 'arr' ? f0.arrTerm : '';
+  let term = t0 === 'T1' || t0 === 'T2' ? t0 : 'auto';
+  const codeIn = (id, v, ph) => `<input class="pill-input code" id="${id}" value="${esc(v)}" maxlength="3" placeholder="${ph}" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next">`;
+
+  openSheet({
+    title: isNew ? '항공편 추가' : '항공편 편집',
+    left: cancelBtn(),
+    right: `<button class="nav-btn strong" id="f-save" ${parseFlightNo(f0.no) ? '' : 'disabled'}>${isNew ? '추가' : '완료'}</button>`,
+    large: true,
+    body: `
+      <div class="list"><div class="row field"><input id="f-no" class="upper" value="${esc(f0.no)}" placeholder="편명 (예: KE703, 7C1101)" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="편명"></div></div>
+      <p class="section-foot" id="f-air"></p>
+      <div class="list">
+        <label class="row kv"><span>출발 공항</span><span class="ap"><small id="f-from-n"></small>${codeIn('f-from', f0.from, 'ICN')}</span></label>
+        <label class="row kv"><span>도착 공항</span><span class="ap"><small id="f-to-n"></small>${codeIn('f-to', f0.to, 'NRT')}</span></label>
+      </div>
+      <p class="section-foot">공항은 영문 3자리 코드로 입력해요 (인천 ICN, 김포 GMP, 나리타 NRT, 간사이 KIX).</p>
+      <div class="list">
+        <label class="row kv"><span>출발 날짜</span><select class="pill-input" id="f-date">${dateOpts}</select></label>
+        <label class="row kv"><span>출발 시각</span><input type="time" class="pill-input" id="f-dep" value="${esc(d.time)}"></label>
+        <label class="row kv"><span>도착 시각</span><input type="time" class="pill-input" id="f-arr" value="${esc(f0.arr)}"></label>
+        <label class="row kv"><span>도착 날짜</span><select class="pill-input" id="f-shift">${[[0, '출발일과 같은 날'], [1, '다음 날 (+1)'], [2, '이틀 뒤 (+2)'], [-1, '전날 (−1)']].map(([v, l]) => `<option value="${v}" ${v === shift0 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      </div>
+      <div id="f-term-box"></div>
+      <div class="list">
+        <label class="row kv"><span>게이트</span><input class="pill-input upper" id="f-gate" value="${esc(f0.gate)}" placeholder="미정" maxlength="8" autocomplete="off" autocapitalize="characters"></label>
+        <label class="row kv"><span>좌석</span><input class="pill-input upper" id="f-seat" value="${esc(f0.seat)}" placeholder="선택" maxlength="8" autocomplete="off" autocapitalize="characters"></label>
+        <label class="row kv"><span>예약번호</span><input class="pill-input upper" id="f-pnr" value="${esc(f0.pnr)}" placeholder="선택" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      </div>
+      <div class="list"><div class="row field"><textarea id="f-memo" rows="3" placeholder="메모 (수하물, 체크인 마감, 라운지 등)">${esc(d.memo)}</textarea></div></div>
+      ${isNew ? '<p class="section-foot" style="margin-top:-12px">시각을 모르면 비워 두고 저장한 뒤, 항공편의 ‘게이트 확인’에서 Claude로 찾아 채울 수 있어요.</p>'
+        : '<div class="list"><button class="row destructive" id="f-del">항공편 삭제</button></div>'}`,
+    onMount: () => {
+      const noEl = $('#f-no'), fromEl = $('#f-from'), toEl = $('#f-to'), box = $('#f-term-box');
+      let lastSide = null, lastAuto = null;
+      const sync = () => {
+        const p = parseFlightNo(noEl.value);
+        const from = iata(fromEl.value), to = iata(toEl.value);
+        const side = from === 'ICN' ? 'dep' : to === 'ICN' ? 'arr' : '';
+        const auto = icnAutoTerm(noEl.value);
+        const air = p ? AIRLINES[p.code] : '';
+        $('#f-air').textContent = p
+          ? `${air || `항공사 코드 ${p.code}`} ${p.no}${side ? ` · 인천 ${auto === 'T2' ? '제2' : '제1'}여객터미널 (운항 항공사 기준)` : ''}`
+          : noEl.value.trim() ? '편명은 항공사 코드 2자리와 숫자예요 (예: KE703, OZ102, 7C1101).' : '탑승권이나 예약 확인 메일에 있는 편명을 입력하세요.';
+        $('#f-from-n').textContent = from ? (airport(from) ? airport(from).name : '목록에 없는 공항') : '';
+        $('#f-to-n').textContent = to ? (airport(to) ? airport(to).name : '목록에 없는 공항') : '';
+        $('#f-save').disabled = !p;
+        if (side !== lastSide || auto !== lastAuto) {
+          lastSide = side; lastAuto = auto;
+          box.innerHTML = side ? `<div class="section-head">인천공항 ${side === 'dep' ? '출발' : '도착'} 터미널</div>
+            <div class="list"><div class="row seg-cell">${segHTML([['auto', `자동 (${auto})`], ['T1', 'T1'], ['T2', 'T2']], term)}</div></div>
+            <p class="section-foot">대한항공·아시아나·진에어·에어부산·에어서울과 델타·에어프랑스·KLM 등 14개 항공사는 제2터미널, 그 밖의 항공사는 제1터미널이에요. 탑승권에 적힌 터미널이 다르면 직접 골라 주세요.</p>` : '';
+        }
+      };
+      sync();
+      [noEl, fromEl, toEl].forEach((el) => el.addEventListener('input', sync));
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-v]');
+        if (!b) return;
+        term = b.dataset.v; haptic();
+        const seg = b.parentElement;
+        seg.style.setProperty('--i', [...seg.children].indexOf(b));
+        [...seg.children].forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      });
+      if (isNew) setTimeout(() => noEl.focus(), 350);
+      $('#f-save').onclick = () => {
+        const p = parseFlightNo(noEl.value);
+        if (!p) return;
+        const from = iata(fromEl.value), to = iata(toEl.value);
+        if (!from || !to) { toast('출발·도착 공항 코드를 3자리로 입력해 주세요', 'err'); return; }
+        if (from === to) { toast('출발 공항과 도착 공항이 같아요', 'err'); return; }
+        const date = $('#f-date').value, shift = +$('#f-shift').value;
+        const side = from === 'ICN' ? 'dep' : to === 'ICN' ? 'arr' : '';
+        const pick = term === 'auto' ? '' : term;
+        const gate = $('#f-gate').value.trim().toUpperCase();
+        const f = normFlight({
+          no: p.no, from, to, arr: $('#f-arr').value, arrDate: shift ? addDays(date, shift) : '',
+          term: side === 'dep' ? pick : from === f0.from ? f0.term : '',
+          arrTerm: side === 'arr' ? pick : to === f0.to ? f0.arrTerm : '',
+          gate, seat: $('#f-seat').value, pnr: $('#f-pnr').value,
+          status: p.no === f0.no && date === d.date ? f0.status : '',
+        });
+        f.gateAt = !gate ? 0 : gate !== f0.gate ? Date.now() : f0.gateAt;
+        const data = { date, time: $('#f-dep').value, title: flightTitle(f), memo: $('#f-memo').value.trim(), place: flightPlace(f), flight: f };
+        if (isNew) t.items.push({ id: uid(), done: false, ...data });
+        else Object.assign(item, data);
+        ui.day = date;
+        save(); closeSheet();
+        if (ui.tab !== 'plan') switchTab('plan'); else renderPlan();
+        toast(isNew ? '항공편을 추가했어요' : '저장했어요');
+      };
+      if (!isNew) $('#f-del').onclick = () => deleteItem(item, '이 항공편을 삭제할까요?', '항공편 삭제');
+    },
+  });
+}
+
+// 게이트·시각 확인: 공식/검색 링크 · Claude 조회 · 직접 입력
+function gateSheet(it) {
+  const f = it.flight;
+  openSheet({
+    title: '운항 정보 확인',
+    left: cancelBtn(),
+    right: '<button class="nav-btn strong" id="g-save">저장</button>',
+    large: true,
+    body: `
+      <div class="detail-head"><h2>${esc(f.no)}</h2><p>${esc(apName(f.from))} → ${esc(apName(f.to))} · ${esc(fmtLongDate(it.date))}</p></div>
+      <p class="sheet-intro">${icon('info.circle')}<span>탑승 게이트는 보통 출발 당일에 정해지고, 출발 직전에 바뀌기도 해요. 아래에서 확인해 입력하거나 Claude에게 찾아 달라고 하세요.</span></p>
+      <div class="section-head">바로 확인</div>
+      <div class="list">${flightLinks(it).map((l) => `<a class="row link" href="${esc(l.url)}" target="_blank" rel="noopener">${icon(l.url.includes('airport.kr') ? 'airplane' : 'globe', 'lead tint')}<span class="c"><span>${esc(l.label)}</span></span>${icon('arrow.up.right', 'chev')}</a>`).join('')}</div>
+      <div class="section-head">Claude로 찾아서 채우기</div>
+      <div class="list">
+        <button class="row tint" id="g-claude">${icon('sparkles', 'lead')}Claude에서 조회하기</button>
+        <button class="row tint" id="g-paste">${icon('doc.on.clipboard', 'lead')}Claude 답변 붙여넣기</button>
+      </div>
+      <p class="section-foot">Claude가 웹에서 시각·터미널·게이트를 찾아 코드 블록으로 답해요. 답변을 복사해 붙여넣으면 이 항공편에 바로 반영돼요.</p>
+      <div class="section-head">직접 입력</div>
+      <div class="list">
+        <label class="row kv"><span>게이트</span><input class="pill-input upper" id="g-gate" value="${esc(f.gate)}" placeholder="예: 248" maxlength="8" autocomplete="off" autocapitalize="characters"></label>
+        <label class="row kv"><span>출발 시각</span><input type="time" class="pill-input" id="g-dep" value="${esc(it.time)}"></label>
+        <label class="row kv"><span>도착 시각</span><input type="time" class="pill-input" id="g-arr" value="${esc(f.arr)}"></label>
+      </div>`,
+    onMount: () => {
+      $('#g-claude').onclick = async () => {
+        const p = flightPrompt(it);
+        await copyText(p, '조회 요청도 복사해 두었어요');
+        window.open('https://claude.ai/new?q=' + encodeURIComponent(p), '_blank', 'noopener');
+      };
+      $('#g-paste').onclick = pasteSheet;
+      $('#g-save').onclick = () => {
+        const gate = $('#g-gate').value.trim().toUpperCase().slice(0, 8);
+        if (gate !== f.gate) { f.gate = gate; f.gateAt = gate ? Date.now() : 0; }
+        it.time = $('#g-dep').value;
+        f.arr = $('#g-arr').value;
+        save(); closeSheet(); refreshView();
+        toast(gate ? `게이트 ${gate}로 저장했어요` : '저장했어요');
+      };
+    },
+  });
+}
+
+// Claude 답변({"tripmate_flight":1,…})을 해당 항공편에 반영
+async function applyFlightUpdate(u) {
+  let hit = findFlightItem(u.no, u.date);
+  if (!hit) {
+    const t = trip();
+    if (!t) { toast(`${u.no} 항공편이 일정에 없어요`, 'err'); return; }
+    const ok = await actionSheet({ title: `${u.no} 항공편이 일정에 없어요`, message: `${u.date ? fmtDate(u.date) : '날짜 미상'} · ${u.from || '?'} → ${u.to || '?'}`, actions: [{ label: `'${t.name}'에 새 항공편으로 추가` }] });
+    if (!ok) return;
+    const date = u.date || ui.day || t.start;
+    const f = normFlight({ ...u, gateAt: u.gate ? Date.now() : 0 });
+    const x = { id: uid(), done: false, date, time: u.dep, title: flightTitle(f), memo: '', place: flightPlace(f), flight: f };
+    t.items.push(x);
+    hit = { t, x };
+  } else {
+    const { x } = hit, f = x.flight;
+    if (u.dep) x.time = u.dep;
+    ['from', 'to', 'arr', 'arrDate', 'status', 'term', 'arrTerm'].forEach((k) => { if (u[k]) f[k] = u[k]; });
+    if (u.gate && u.gate !== f.gate) { f.gate = u.gate; f.gateAt = Date.now(); }
+    x.title = flightTitle(f);
+    x.place = flightPlace(f) || x.place;
+  }
+  state.cur = hit.t.id; ui.day = hit.x.date;
+  save(); closeSheet();
+  if (ui.tab !== 'plan') switchTab('plan'); else renderPlan();
+  const f = hit.x.flight;
+  toast(`${f.no} 정보를 업데이트했어요${f.gate ? ` · 게이트 ${f.gate}` : ''}`);
+}
+
 /* ---------- 일정 편집 ---------- */
 function editItem(item, preset = {}) {
+  if (item && item.flight) { editFlight(item); return; }
   const t = trip();
   if (!t) return;
   const isNew = !item;
@@ -742,13 +1131,7 @@ function editItem(item, preset = {}) {
         toast(isNew ? '일정을 추가했어요' : '저장했어요');
       };
       if (!isNew) {
-        $('#i-del').onclick = async () => {
-          if (!(await confirmDestructive('이 일정을 삭제할까요?', '일정 삭제'))) return;
-          t.items = t.items.filter((x) => x.id !== item.id);
-          if (ui.origin === item.id) ui.origin = 'gps';
-          save(); closeSheet(); renderPlan();
-          toast('일정을 삭제했어요');
-        };
+        $('#i-del').onclick = () => deleteItem(item, '이 일정을 삭제할까요?', '일정 삭제');
       }
     },
   });
@@ -814,7 +1197,7 @@ function renderOrigin() {
     const g = di >= 0 ? `Day ${di + 1} · ${fmtDate(x.date)}` : '기간 외';
     (groups[g] = groups[g] || []).push(x);
   });
-  sel.innerHTML = '<option value="gps">현재 위치</option>' + Object.entries(groups).map(([g, xs]) => `<optgroup label="${esc(g)}">${xs.map((x) => `<option value="${x.id}">${esc(x.time ? `${x.time} ` : '')}${esc(x.title)}</option>`).join('')}</optgroup>`).join('');
+  sel.innerHTML = '<option value="gps">현재 위치</option>' + Object.entries(groups).map(([g, xs]) => `<optgroup label="${esc(g)}">${xs.map((x) => `<option value="${esc(x.id)}">${esc(x.time ? `${x.time} ` : '')}${esc(x.title)}</option>`).join('')}</optgroup>`).join('');
   sel.value = ui.origin;
 }
 function renderCats() {
@@ -973,13 +1356,23 @@ function renderMap() {
     const di = days.indexOf(ui.day);
     dayBtn.innerHTML = `${icon('calendar')}<span>${di >= 0 ? `Day ${di + 1} · ${fmtDate(ui.day)}` : '기간 외 일정'}</span>${icon('chevron.down', 'sm')}`;
     dayBtn.hidden = false;
-    const line = [];
-    items.forEach((x, i) => {
+    // 동선은 항공편에서 끊는다: 출발 공항까지 한 줄, 도착 공항부터 새 줄
+    const lines = [[]];
+    let n = 0;
+    items.forEach((x) => {
       const ll = [x.place.lat, x.place.lon];
-      line.push(ll); mapBounds.push(ll);
-      L.marker(ll, { icon: pinIcon(String(i + 1)), title: x.title, zIndexOffset: 500 }).on('click', () => openItemDetail(x)).addTo(layers.plan);
+      lines[lines.length - 1].push(ll); mapBounds.push(ll);
+      L.marker(ll, { icon: pinIcon(x.flight ? icon('airplane') : String(++n)), title: x.title, zIndexOffset: 500 }).on('click', () => openItemDetail(x)).addTo(layers.plan);
+      if (x.flight) {
+        const a = arrivalPoint(x.flight);
+        lines.push(a ? [[a.lat, a.lon]] : []);
+        if (a) {
+          mapBounds.push([a.lat, a.lon]);
+          L.marker([a.lat, a.lon], { icon: pinIcon(icon('airplane'), '--c:#5856D6'), title: `${apName(x.flight.to)} 도착`, zIndexOffset: 400 }).on('click', () => openItemDetail(x)).addTo(layers.plan);
+        }
+      }
     });
-    if (line.length > 1) L.polyline(line, { color: '#007AFF', weight: 4, opacity: 0.75, dashArray: '1 9', lineCap: 'round' }).addTo(layers.plan);
+    lines.filter((l) => l.length > 1).forEach((l) => L.polyline(l, { color: '#007AFF', weight: 4, opacity: 0.75, dashArray: '1 9', lineCap: 'round' }).addTo(layers.plan));
   } else dayBtn.hidden = true;
   const c = CATS[ui.cat] || CATS.food;
   ui.results.forEach((r) => {
@@ -1023,6 +1416,7 @@ function claudeSheet() {
       <div class="list">
         <div class="row field"><input id="c-dest" placeholder="여행지 (예: 오사카, 제주도)" maxlength="40" autocomplete="off"></div>
         <div class="row field"><input id="c-people" placeholder="인원·동행 (예: 부모님과 3명)" maxlength="60" autocomplete="off"></div>
+        <div class="row field"><input id="c-flights" placeholder="항공편 (선택, 예: 가는 편 KE703 09:05 · 오는 편 KE704)" maxlength="120" autocomplete="off"></div>
       </div>
       <div class="list">
         <label class="row kv"><span>시작</span><input type="date" class="pill-input" id="c-start" value="${today}"></label>
@@ -1040,7 +1434,7 @@ function claudeSheet() {
     onMount: () => {
       const prompt = () => buildPrompt({
         dest: $('#c-dest').value.trim(), start: $('#c-start').value, end: $('#c-end').value,
-        people: $('#c-people').value.trim(), style: $('#c-style').value.trim(),
+        people: $('#c-people').value.trim(), style: $('#c-style').value.trim(), flights: $('#c-flights').value.trim(),
       });
       $('#c-open').onclick = async () => {
         const p = prompt();
@@ -1065,7 +1459,7 @@ function pasteSheet() {
         <button class="row tint" id="p-clip">${icon('doc.on.clipboard', 'lead')}클립보드에서 붙여넣기</button>
         <div class="row field"><textarea id="p-text" rows="10" placeholder="Claude 답변의 JSON 코드 블록이나 답변 전체를 붙여넣으세요" aria-label="붙여넣을 내용"></textarea></div>
       </div>
-      <p class="section-foot">Claude가 출력한 {"tripmate":1, …} 형식의 코드 블록을 찾아 일정으로 바꿔요. 답변 전체를 붙여넣어도 괜찮아요.</p>`,
+      <p class="section-foot">Claude가 출력한 {"tripmate":1, …} 코드 블록은 새 여행으로, 항공편 조회 답변 {"tripmate_flight":1, …}은 해당 항공편의 시각·터미널·게이트 업데이트로 가져와요. 답변 전체를 붙여넣어도 괜찮아요.</p>`,
     onMount: () => {
       const ta = $('#p-text');
       const sync = () => { $('#p-go').disabled = !ta.value.trim(); };
@@ -1075,6 +1469,8 @@ function pasteSheet() {
         catch { toast('입력란을 길게 눌러 붙여넣어 주세요', 'err'); ta.focus(); }
       };
       $('#p-go').onclick = () => {
+        const u = parseFlightUpdate(ta.value);
+        if (u) { applyFlightUpdate(u); return; }
         try { previewImport(parseImport(ta.value)); } catch (e) { toast(e.message, 'err'); }
       };
     },
@@ -1083,7 +1479,7 @@ function pasteSheet() {
 
 function previewImport(trips) {
   const total = trips.reduce((n, t) => n + t.items.length, 0);
-  const places = trips.reduce((n, t) => n + t.items.filter((x) => x.q).length, 0);
+  const places = trips.reduce((n, t) => n + t.items.filter((x) => x.q && !x.q.exact).length, 0);
   openSheet({
     title: '가져오기',
     left: cancelBtn(),
@@ -1097,7 +1493,7 @@ function previewImport(trips) {
           const tm = fmtTime(x.time);
           const di = tripDays(t).indexOf(x.date);
           return `<div class="row item"><span class="tm">${tm ? `<small>${tm.ap}</small><b>${tm.hm}</b>` : '<small>시간</small><b>미정</b>'}</span>
-            <span class="c"><span class="t">${esc(x.title)}</span>${x.q ? `<span class="s">${icon('mappin')}<span>${esc(x.q.name)}</span></span>` : ''}
+            <span class="c"><span class="t">${x.flight ? icon('airplane', 'fl') : ''}${esc(x.title)}</span>${x.q ? `<span class="s">${icon(x.flight ? 'airplane' : 'mappin')}<span>${esc(x.flight ? [x.flight.no, airlineOf(x.flight.no), x.flight.arr ? `${x.flight.arr} 도착` : ''].filter(Boolean).join(' · ') : x.q.name)}</span></span>` : ''}
             <span class="w">${di >= 0 ? `Day ${di + 1} · ` : ''}${fmtDate(x.date)}</span></span></div>`;
         }).join('')}</div>`).join('')}
       <p class="section-foot">일정 ${total}개를 새 여행으로 추가해요. 장소 ${places}곳의 위치는 지도에서 자동으로 찾아요${places > 3 ? ` (약 ${Math.ceil(places * 1.2)}초)` : ''}.</p>`,
@@ -1125,6 +1521,247 @@ function previewImport(trips) {
   });
 }
 
+/* ---------- 티켓 (QR 이미지 · PDF) ---------- */
+const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+function ticketRow(m, it = null) {
+  const kind = m.kind === 'pdf' ? `PDF · ${m.pages}쪽${m.total > m.pages ? ` (전체 ${m.total}쪽)` : ''}` : '이미지';
+  const sub = [it ? `${it.time ? `${it.time} ` : ''}${it.title}` : '', kind].filter(Boolean).join(' · ');
+  return `<button class="row tk" data-tk="${esc(m.id)}">
+    ${m.thumb ? `<img class="tk-th" src="${esc(m.thumb)}" alt="">` : `<span class="tk-th">${icon(m.kind === 'pdf' ? 'doc' : 'qrcode')}</span>`}
+    <span class="c"><span class="t">${esc(m.name)}</span><small>${esc(sub)}</small></span>
+    ${icon('chevron.right', 'chev')}</button>`;
+}
+function itemOptions(t, sel) {
+  const groups = {};
+  [...t.items].sort(sortItems).forEach((x) => {
+    const di = dayIndex(t, x.date);
+    const g = di >= 0 ? `Day ${di + 1} · ${fmtDate(x.date)}` : '기간 외';
+    (groups[g] = groups[g] || []).push(x);
+  });
+  return `<option value="">여행 전체 (연결 안 함)</option>` + Object.entries(groups).map(([g, xs]) => `<optgroup label="${esc(g)}">${xs.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.time ? `${x.time} ` : '')}${esc(x.title)}</option>`).join('')}</optgroup>`).join('');
+}
+
+function renderTickets() {
+  const el = $('#tab-tickets');
+  const t = trip();
+  if (!t) {
+    el.innerHTML = `<div class="lt"><h1>티켓</h1></div>
+      <div class="empty">${icon('ticket', 'big')}<h2>여행을 먼저 만들어 주세요</h2>
+        <p>여행을 만들면 탑승권·입장권 같은 티켓을 일정별로 보관할 수 있어요.</p>
+        <div class="btns"><button class="btn filled" data-a="new-trip">새 여행 만들기</button></div></div>`;
+    return;
+  }
+  const list = TK.forTrip(t.id);
+  const head = `<div class="lt"><h1>티켓</h1><p class="lt-sub">${esc(t.name)}${list.length ? ` · ${list.length}장` : ''}</p></div>`;
+  if (!list.length) {
+    el.innerHTML = `${head}<div class="empty">${icon('ticket', 'big')}<h2>티켓을 한곳에</h2>
+      <p>탑승권·입장권·교통 패스의 QR 코드 이미지나 PDF를 일정에 연결해 두면, 필요할 때 바로 꺼내 보여 줄 수 있어요.</p>
+      <div class="btns"><button class="btn filled" data-a="add-ticket">${icon('plus')}티켓 추가</button></div></div>`;
+    return;
+  }
+  const today = isoDate(new Date());
+  const groups = new Map();
+  list.forEach((m) => {
+    const it = m.itemId ? t.items.find((x) => x.id === m.itemId) : null;
+    const key = it ? it.date : '~';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ m, it });
+  });
+  // 오늘 쓸 티켓을 맨 위에, 그다음 날짜순, 연결 안 된 티켓은 마지막
+  const keys = [...groups.keys()].sort((a, b) => (a === today ? -1 : b === today ? 1 : a.localeCompare(b)));
+  const html = keys.map((k) => {
+    const di = k === '~' ? -1 : dayIndex(t, k);
+    const label = k === '~' ? '여행 전체' : `${k === today ? '오늘 · ' : ''}${di >= 0 ? `Day ${di + 1} · ` : ''}${fmtDate(k)}`;
+    const rows = groups.get(k).sort((a, b) => (a.it && b.it ? sortItems(a.it, b.it) : a.m.created - b.m.created));
+    return `<div class="section-head"><span>${esc(label)}</span></div><div class="list">${rows.map(({ m, it }) => ticketRow(m, it)).join('')}</div>`;
+  }).join('');
+  el.innerHTML = `${head}${html}
+    <p class="hint">${icon('lock')} 티켓 파일은 이 기기에만 보관돼요. 다른 기기로 옮길 때는 더 보기(⋯) → 백업 파일 저장을 쓰세요. 홈 화면에 추가해 쓰면 브라우저가 파일을 지우지 않아요.</p>`;
+}
+$('#tab-tickets').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  if (b.dataset.a === 'add-ticket') addTicket();
+  if (b.dataset.a === 'new-trip') editTrip(null);
+});
+// 티켓 줄은 어디에 있든(탭·일정 상세) 누르면 크게 보기
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tk]');
+  if (b) openViewer(b.dataset.tk);
+});
+
+let ticketPreset = {};
+function addTicket(preset = {}) {
+  if (!trip()) { toast('먼저 여행을 만들어 주세요', 'err'); return; }
+  ticketPreset = preset;
+  $('#ticket-file').click();
+}
+$('#ticket-file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) ticketAddSheet(f, ticketPreset);
+});
+
+function ticketAddSheet(file, { itemId = null } = {}) {
+  const t = trip();
+  if (!t) return;
+  let prep = null;
+  openSheet({
+    title: '티켓 추가',
+    left: cancelBtn(),
+    right: '<button class="nav-btn strong" id="t-save" disabled>추가</button>',
+    large: true,
+    body: `
+      <div class="tk-prev" id="t-prev"><div class="loading">${spinner('lg')}<span id="t-msg">파일을 준비하는 중…</span></div></div>
+      <div class="list"><div class="row field"><input id="t-name" placeholder="이름 (예: 탑승권, 디즈니랜드 입장권)" maxlength="60" autocomplete="off" aria-label="티켓 이름"></div></div>
+      <div class="list"><label class="row kv"><span>연결할 일정</span><span class="popup"><select id="t-item" aria-label="연결할 일정">${itemOptions(t, itemId)}</select>${icon('chevron.updown')}</span></label></div>
+      <p class="section-foot">파일은 이 기기에만 보관돼요. PDF는 쪽마다 이미지로 바꿔 두어 인터넷이 없어도 바로 열려요 (최대 10쪽).</p>`,
+    onMount: async () => {
+      const tok = sheetToken;
+      const sel = $('#t-item'), nameEl = $('#t-name');
+      const autoName = () => {
+        const it = t.items.find((x) => x.id === sel.value);
+        return it ? (it.flight ? `${it.flight.no} 탑승권` : `${it.title} 티켓`).slice(0, 60) : (prep ? prep.name : '');
+      };
+      let lastAuto = '';
+      const setAuto = () => { if (!nameEl.value.trim() || nameEl.value === lastAuto) { lastAuto = autoName(); nameEl.value = lastAuto; } };
+      sel.addEventListener('change', setAuto);
+      $('#t-save').onclick = async () => {
+        if (!prep) return;
+        $('#t-save').disabled = true;
+        try {
+          await TK.save(prep, { tripId: t.id, itemId: sel.value || null, name: nameEl.value.trim() || autoName() || '티켓' });
+        } catch {
+          $('#t-save').disabled = false;
+          toast('저장하지 못했어요. 기기 저장 공간을 확인해 주세요', 'err');
+          return;
+        }
+        closeSheet(); refreshView();
+        toast('티켓을 추가했어요');
+      };
+      try {
+        prep = await TK.prepare(file, (i, n) => { const m = $('#t-msg'); if (m && tok === sheetToken) m.textContent = `PDF를 이미지로 바꾸는 중… ${i}/${n}쪽`; });
+      } catch (e) {
+        if (tok !== sheetToken) return;
+        $('#t-prev').innerHTML = `<div class="tk-err">${icon('exclamation.circle')}<span>${esc(e.message || '파일을 열 수 없어요')}</span></div>`;
+        return;
+      }
+      if (tok !== sheetToken) return;
+      const size = prep.pages.reduce((n, p) => n + p.buf.byteLength, 0);
+      const url = URL.createObjectURL(new Blob([prep.pages[0].buf], { type: prep.pages[0].type }));
+      $('#t-prev').innerHTML = `<img src="${url}" alt="첫 쪽 미리보기">
+        <span>${prep.kind === 'pdf' ? `PDF · ${prep.pages.length}쪽${prep.total > prep.pages.length ? ` (앞 ${prep.pages.length}쪽만 보관)` : ''}` : '이미지'} · ${fmtSize(size)}</span>`;
+      const img = $('#t-prev img');
+      img.onload = img.onerror = () => URL.revokeObjectURL(url);
+      setAuto();
+      $('#t-save').disabled = false;
+    },
+  });
+}
+
+function editTicket(m) {
+  const t = trip();
+  openSheet({
+    title: '티켓 정보',
+    left: cancelBtn(),
+    right: '<button class="nav-btn strong" id="te-save">완료</button>',
+    body: `
+      <div class="list"><div class="row field"><input id="te-name" value="${esc(m.name)}" maxlength="60" placeholder="이름" autocomplete="off" aria-label="티켓 이름"></div></div>
+      <div class="list"><label class="row kv"><span>연결할 일정</span><span class="popup"><select id="te-item" aria-label="연결할 일정">${itemOptions(t, m.itemId)}</select>${icon('chevron.updown')}</span></label></div>`,
+    onMount: () => {
+      $('#te-save').onclick = async () => {
+        await TK.update(m.id, { name: $('#te-name').value.trim() || m.name, itemId: $('#te-item').value || null });
+        closeSheet(); refreshView();
+        if (viewer && viewer.id === m.id) $('.vw-title b', viewer.el).textContent = m.name;
+        toast('저장했어요');
+      };
+    },
+  });
+}
+
+/* 크게 보기: 흰 바탕 · 화면 꺼짐 방지 · 탭하면 확대 */
+let viewer = null;
+async function lockScreen(v) {
+  try { if (navigator.wakeLock && document.visibilityState === 'visible') v.lock = await navigator.wakeLock.request('screen'); } catch { /* 지원 안 함 */ }
+}
+document.addEventListener('visibilitychange', () => { if (viewer && document.visibilityState === 'visible') lockScreen(viewer); });
+async function openViewer(id) {
+  const m = TK.get(id);
+  if (!m) return;
+  if (viewer) closeViewer(true);
+  const it = m.itemId ? findItem(m.itemId) : null;
+  const el = document.createElement('div');
+  el.className = 'viewer';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', m.name);
+  el.innerHTML = `
+    <div class="vw-bar">
+      <button class="nav-btn strong" data-v="close">완료</button>
+      <div class="vw-title"><b>${esc(m.name)}</b>${it ? `<small>${esc(it.title)}</small>` : ''}</div>
+      <div class="nav-glass"><button class="nav-icon" data-v="share" aria-label="공유 또는 저장">${icon('share')}</button><button class="nav-icon" data-v="more" aria-label="더 보기" aria-haspopup="menu">${icon('ellipsis.circle')}</button></div>
+    </div>
+    <div class="vw-body"><div class="loading">${spinner('lg')}</div></div>
+    <div class="vw-tip">${icon('sun.max')}<span>화면 밝기를 높이면 QR 코드가 잘 읽혀요</span></div>`;
+  document.body.appendChild(el);
+  document.body.classList.add('viewer-open');
+  const v = viewer = { el, id, urls: [], lock: null, file: null };
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('open')));
+  setTimeout(() => el.classList.add('tip-hide'), 4000);
+  lockScreen(v);
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-v]');
+    if (!b) { if (e.target.tagName === 'IMG') el.classList.toggle('zoom'); return; }
+    if (b.dataset.v === 'close') closeViewer();
+    if (b.dataset.v === 'share') shareTicket(v, m);
+    if (b.dataset.v === 'more') {
+      showMenu(b, [
+        [{ label: '이름 · 연결 일정 편집', icon: 'pencil', run: () => editTicket(m) }],
+        [{ label: '티켓 삭제', icon: 'trash', role: 'destructive', run: async () => {
+          if (!(await confirmDestructive(`'${m.name}' 티켓을 삭제할까요?`, '티켓 삭제'))) return;
+          await TK.remove(m.id);
+          closeViewer(); refreshView();
+          toast('티켓을 삭제했어요');
+        } }],
+      ]);
+    }
+  });
+  try {
+    const pages = await TK.pages(id);
+    if (viewer !== v) { pages.forEach((p) => URL.revokeObjectURL(p.url)); return; }
+    v.urls = pages.map((p) => p.url);
+    $('.vw-body', el).innerHTML = pages.map((p, i) => `<img src="${p.url}" width="${p.w}" height="${p.h}" alt="${esc(m.name)}${pages.length > 1 ? ` ${i + 1}쪽` : ''}" draggable="false">`).join('');
+    v.file = await TK.file(id); // 공유 버튼이 사용자 동작 안에서 바로 열리도록 미리 준비
+  } catch (e) {
+    if (viewer === v) $('.vw-body', el).innerHTML = `<div class="tk-err">${icon('exclamation.circle')}<span>${esc(e.message)}</span></div>`;
+  }
+}
+function closeViewer(now = false) {
+  const v = viewer;
+  if (!v) return;
+  viewer = null;
+  document.body.classList.remove('viewer-open');
+  if (v.lock) v.lock.release().catch(() => {});
+  const done = () => { v.el.remove(); v.urls.forEach((u) => URL.revokeObjectURL(u)); };
+  if (now) { done(); return; }
+  v.el.classList.remove('open');
+  setTimeout(done, 320);
+}
+async function shareTicket(v, m) {
+  const file = v.file;
+  if (!file) { toast('파일을 준비하는 중이에요', 'err'); return; }
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: m.name }); } catch (e) { if (e.name !== 'AbortError') toast('공유하지 못했어요', 'err'); }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('파일을 저장했어요');
+}
+
 /* ---------- 도움말 ---------- */
 function about() {
   const row = (ic, color, title, text) => `<div class="row help"><span class="sq" style="--c:${color}">${icon(ic)}</span><span class="c"><b>${title}</b><span>${text}</span></span></div>`;
@@ -1138,13 +1775,15 @@ function about() {
         ${row('fork.knife', '#FF9500', '주변 추천', '현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게를 찾아요. 일정 시간대에 맞는 카테고리를 먼저 골라 줘요.')}
         ${row('map', '#34C759', '지도', '선택한 날의 동선과 추천 장소를 한눈에 보여 줘요. 핀을 누르면 상세 정보가 열려요.')}
         ${row('sparkles', '#AF52DE', 'Claude 연동', '더 보기(⋯) → Claude로 일정 만들기. Claude 답변의 코드 블록을 복사해 붙여넣으면 일정이 들어와요.')}
+        ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가. 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
+        ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
       <div class="section-head">앱처럼 쓰기</div>
       <div class="list">
         ${row('plus.square', '#8E8E93', 'iPhone · iPad', 'Safari의 공유 버튼 → 홈 화면에 추가')}
         ${row('plus.square', '#8E8E93', 'Android', 'Chrome 메뉴 ⋮ → 앱 설치 또는 홈 화면에 추가')}
       </div>
-      <div class="list">${row('lock', '#8E8E93', '개인정보', '일정은 이 기기의 브라우저에만 저장돼요. 다른 기기로 옮기려면 백업 파일 저장·불러오기를 쓰세요.')}</div>
+      <div class="list">${row('lock', '#8E8E93', '개인정보', '일정과 티켓 파일은 이 기기의 브라우저에만 저장돼요. 다른 기기로 옮기려면 백업 파일 저장·불러오기를 쓰세요 (티켓도 함께 담겨요). iPhone은 Safari와 홈 화면 앱의 저장 공간이 따로라서, 홈 화면 앱으로 쓸 거라면 그 안에서 추가하세요.')}</div>
       <p class="section-foot">장소 정보: © OpenStreetMap contributors (Overpass API, Nominatim). 영업시간 등은 실제와 다를 수 있어요.</p>`,
   });
 }
@@ -1161,5 +1800,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 renderTabbar();
 renderAll();
+TK.ready.then(refreshView);
 checkImportHash();
 window.addEventListener('hashchange', checkImportHash);
