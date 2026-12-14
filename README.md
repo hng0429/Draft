@@ -101,7 +101,10 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - 🅿️ 인천공항 터미널과 주차대행: 운항 항공사로 T1/T2를 자동 판단하고(직접 변경 가능), 해당 터미널의 **공식 주차대행 예약 페이지**와 접수 장소, ‘출발 3시간 전’ 안내를 표시. 귀국편이 다른 터미널에 도착하면 경고
 - 🚪 게이트: 출발 전날·당일 일정 맨 위에 출발 카드. **게이트 확인**에서 인천공항 출발 현황·Google·네이버·FlightAware를 바로 열거나, **Claude에서 조회** → 답변을 붙여넣으면 시각·터미널·게이트가 자동 반영
 - 🎟 티켓: 탑승권·입장권의 QR 이미지나 PDF를 일정에 연결해 보관. PDF는 기기에서 쪽마다 이미지로 바꿔 오프라인에서도 바로 열리고, 크게 보기는 흰 바탕 + 화면 꺼짐 방지
-- 💾 데이터는 기기에만 저장, 백업 파일로 내보내기/불러오기(티켓 파일 포함), 일정 텍스트 공유
+- 📆 **구글 캘린더 동기화**: 구글 계정을 연결하고 여행마다 **구글 캘린더에 넣기**를 켜면, 앱이 만든 ‘여행메이트’ 캘린더에 여행 기간(종일)·시간을 정한 일정(그 장소의 현지 시간대)·비행(출발/도착 공항 시간대, 3시간 전 알림)·시간 미정 장소(날마다 종일 일정 하나, 방문 순서대로)를 넣음. 앱에서 고치면 몇 초 뒤 바뀐 일정만 수정하고, 빠진 일정·끈 여행·지운 여행의 일정은 지움 (`docs/gsync.js`)
+- ☁️ **구글 드라이브 백업**: 일정·구글 저장 장소·티켓 파일을 드라이브의 앱 전용 숨은 공간에 자동 백업(바뀌면 몇 초 뒤, 티켓은 새것만). 다른 휴대폰에서 같은 계정을 연결하면 ‘드라이브에 더 최근 백업이 있어요’ → **불러오기**. 다른 기기가 더 최근에 백업했으면 덮어쓰지 않고 불러오기/덮어쓰기를 물어봄
+- 📅 **캘린더 파일로 내보내기**(로그인 없이): 여행 안 ⋯ → `.ics` 파일 저장 → 열면 구글·iPhone 캘린더에 추가
+- 💾 데이터는 기기에 저장, 구글 드라이브 백업 또는 백업 파일로 내보내기/불러오기(티켓 파일 포함), 일정 텍스트 공유
 
 장소 데이터: © OpenStreetMap contributors (Overpass API, Nominatim). API 키가 필요 없습니다.
 
@@ -112,6 +115,25 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - 공항 좌표·시간대: [mwgg/Airports](https://github.com/mwgg/Airports) (MIT)에서 188개 공항만 추려 `docs/flights.js`에 넣었습니다.
 - PDF 변환: [pdf.js](https://github.com/mozilla/pdf.js) `pdfjs-dist@6.5.438` (Apache-2.0)을 `docs/vendor/pdfjs/`에 넣고, PDF 티켓을 추가할 때만 불러옵니다 (`SOURCE.md` 참고).
 - 항공권 읽기: [Tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0 · tesseract.js-core 7.0.0 (Apache-2.0)과 한국어·영어 학습 데이터(`4.0.0_best_int`)를 `docs/vendor/tesseract/`에, [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9 (MIT, zxing-cpp Apache-2.0)를 `docs/vendor/zxing/`에 넣었습니다. 항공권으로 추가할 때만 불러옵니다 (각 폴더의 `SOURCE.md`). 읽은 글자에서 항공편을 찾는 규칙은 `docs/flights.js`의 `scanFlightsText`·`parseBCBP`에 있습니다.
+
+### 구글 계정 연동 준비 (처음 한 번, 약 10분)
+이 앱은 서버 없이 GitHub Pages에서만 돌기 때문에, 구글 로그인에 쓸 **OAuth 클라이언트 ID**를 내 구글 클라우드에서 한 번 만들어야 합니다(무료). 앱의 첫 화면 ⋯ → **구글 계정 연동**에도 같은 안내와 복사 버튼이 있습니다.
+
+1. [새 프로젝트 만들기](https://console.cloud.google.com/projectcreate) — 이름은 아무거나 (예: `tripmate`)
+2. [API 라이브러리](https://console.cloud.google.com/apis/library)에서 **Google Calendar API**와 **Google Drive API**를 각각 **사용**
+3. [OAuth 동의 화면](https://console.cloud.google.com/auth/overview) — 앱 이름 `여행메이트`, 대상 **외부**, **테스트 사용자**에 내 Gmail 추가 (게시하지 않고 테스트 상태로 두면 나만 씀)
+4. [클라이언트](https://console.cloud.google.com/auth/clients) → 클라이언트 만들기 → 유형 **웹 애플리케이션**
+   - 승인된 JavaScript 원본: `https://hng0429.github.io`
+   - 승인된 리디렉션 URI: `https://hng0429.github.io/Draft/`
+5. 만든 클라이언트 ID(`…apps.googleusercontent.com`)를 앱의 **구글 계정 연동** 화면에 붙여넣고 **저장하고 구글로 연결**. 기기마다 넣기 싫으면 `docs/gsync.js`의 `CLIENT_ID`에 넣어 두면 됩니다(클라이언트 ID는 비밀번호가 아니라 공개돼도 되는 값)
+6. 처음 연결할 때 ‘Google에서 확인하지 않은 앱’이 나오면 **고급 → 여행메이트(으)로 이동**, 권한 화면에서 캘린더·드라이브 항목을 모두 체크
+
+알아 둘 점
+- **권한은 최소한만**: 캘린더는 `calendar.app.created`(앱이 만든 캘린더만 만들고 고침, 다른 일정은 못 봄), 드라이브는 `drive.appdata`(앱 전용 숨은 폴더만, 내 드라이브 파일은 못 봄). 로그인 토큰은 그 기기에만 저장되고, 일정은 내 구글 계정으로만 보냅니다
+- **한 시간마다 다시 연결**: 서버가 없는 웹앱은 구글 정책상 한 시간짜리 토큰만 받을 수 있습니다(새로 고침 토큰 없음). 끝난 뒤 바뀐 일정은 기억해 두었다가 일정 탭·첫 화면의 ‘구글에 반영 안 된 변경이 있어요’를 눌러 다시 연결하면 반영합니다(같은 계정이면 계정 선택 없이 바로 돌아옴)
+- 캘린더에서 직접 고친 일정은 앱에서 그 일정을 다시 바꿀 때 앱 내용으로 덮어씁니다. 연결을 해제해도 캘린더와 드라이브 백업은 구글에 남습니다(드라이브 백업은 드라이브 설정 → 앱 관리에서 지움)
+- 백업 파일은 한 번에 올리는 방식이라 5MB가 넘는 티켓 파일은 드라이브에 올리지 않습니다(연동 화면에 개수 표시)
+- 참고 문서: [Calendar API 권한 범위](https://developers.google.com/calendar/api/auth) · [클라이언트 측 웹 앱 OAuth](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow) · [드라이브 앱 데이터 폴더](https://developers.google.com/drive/api/guides/appdata)
 
 ### 디자인: Apple 디자인 규칙 + Liquid Glass
 이 저장소에는 Claude Code 프로젝트 스킬 세 개가 들어 있어, 이 폴더에서 Claude Code를 쓰면 자동으로 로드됩니다.
@@ -126,7 +148,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - **Liquid Glass**: [dashersw/liquid-glass-js](https://github.com/dashersw/liquid-glass-js)(MIT)의 셰이더 구성(그라디언트 틴트·림 라이트·가장자리 굴절광·캡슐 모양)을 실시간 CSS `backdrop-filter`로 옮겨, 탭 바·바 버튼·메뉴·액션 시트·알림·지도 컨트롤에만 썼습니다. 라이브러리 자체는 페이지를 한 번 캡처해 비추는 방식이라 내용이 계속 바뀌는 이 앱에는 넣지 않았습니다. 이유와 대응표: [`references/liquid-glass-js.md`](.claude/skills/apple-hig-web/references/liquid-glass-js.md).
 - 접근성: 모든 글자 4.5:1 이상, Dynamic Type, 다크 모드, 동작 줄이기(크로스페이드), 투명도 줄이기(불투명 재질), 대비 증가를 지원합니다.
 
-파일 구성: `docs/core.js`(데이터·검색·가져오기·동선 최적화 로직), `docs/flights.js`(공항·항공사·터미널·주차대행·운항 정보·항공권 글자/바코드 해석), `docs/scan.js`(항공권 이미지·PDF 읽기), `docs/tickets.js`(티켓 보관 IndexedDB·PDF 변환), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
+파일 구성: `docs/core.js`(데이터·검색·가져오기·동선 최적화 로직), `docs/flights.js`(공항·항공사·터미널·주차대행·운항 정보·항공권 글자/바코드 해석), `docs/scan.js`(항공권 이미지·PDF 읽기), `docs/tickets.js`(티켓 보관 IndexedDB·PDF 변환), `docs/update.js`(일정 업데이트 비교), `docs/saved.js`(구글 저장 장소 가져오기), `docs/gsync.js`(구글 로그인·캘린더 동기화·드라이브 백업·.ics), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
 
 ## 배포 (GitHub Pages)
 1. GitHub 저장소 → **Settings → Pages**

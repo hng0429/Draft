@@ -939,3 +939,18 @@ body.viewer-open { overflow: hidden; }
 .btn.tinted.destructive { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red-text); }
 .pin.saved { border-width: 2px; }
 .pin.saved .i { width: 12px; height: 12px; }
+
+/* 구글 계정 연동 */
+.g-note .row .c > span { color: var(--label); font-weight: 600; }
+.g-kv { align-items: center; gap: 10px; }
+.g-kv code { font: 500 var(--t-sub)/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--label); word-break: break-all; user-select: all; -webkit-user-select: all; }
+.g-acct { gap: 12px; }
+.g-av { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #1A73E8; color: #fff; font-size: 18px; font-weight: 600; }
+.g-acct .c b { font-weight: 600; }
+.g-warn { align-items: flex-start; }
+.g-warn .lead { color: var(--orange); }
+.g-warn .c > span { font-weight: 600; }
+.sv-done.g-err .i { color: var(--orange); }
+.g-why { margin-top: -6px; }
+button.link { padding: 0; border: 0; background: none; font: inherit; color: var(--tint); cursor: pointer; }
+.g-st { margin-bottom: 22px; }

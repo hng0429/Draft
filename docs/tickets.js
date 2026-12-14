@@ -246,6 +246,16 @@ const TK = (() => {
       } };
     });
   }
+  // 티켓 하나만 (구글 드라이브 백업용)
+  async function exportOne(id) {
+    const m = meta.find((x) => x.id === id);
+    const d = m && await run(['data'], 'readonly', (tx) => done(tx.objectStore('data').get(id)));
+    if (!m || !d) return null;
+    return { ...m, data: {
+      pages: d.pages.map((p) => ({ type: p.type, w: p.w, h: p.h, b64: b64(p.buf) })),
+      orig: d.orig ? { type: d.orig.type, name: d.orig.name, b64: b64(d.orig.buf) } : null,
+    } };
+  }
   async function importAll(list, tripIds) {
     const ok = (list || []).filter((t) => t && t.id && tripIds.has(t.tripId) && t.data && Array.isArray(t.data.pages) && t.data.pages.length);
     if (!ok.length) return 0;
@@ -269,12 +279,15 @@ const TK = (() => {
     return recs.length;
   }
 
+  const touch = (fn) => async (...a) => { const r = await fn(...a); window.dispatchEvent(new Event('tm-change')); return r; };
   return {
     ready,
     all: () => meta,
     forTrip: (tripId) => meta.filter((x) => x.tripId === tripId),
     forItem: (itemId) => meta.filter((x) => x.itemId === itemId),
     get: (id) => meta.find((x) => x.id === id) || null,
-    prepare, save, pages, file, update, remove, removeTrip, unlinkItem, exportAll, importAll, pdfText,
+    prepare, pages, file, exportAll, exportOne, pdfText,
+    // 바뀌면 알린다 (구글 드라이브 자동 백업)
+    save: touch(save), update: touch(update), remove: touch(remove), removeTrip: touch(removeTrip), unlinkItem: touch(unlinkItem), importAll: touch(importAll),
   };
 })();

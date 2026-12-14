@@ -99,6 +99,8 @@ const P = {
   'exclamation.triangle': '<path d="M12 4.2 2.8 19.5h18.4z"/><path d="M12 10v4.3M12 17.1v.1"/>',
   'arrow.up.right': '<path d="M7 17 17 7M9 7h8v8"/>',
   'sun.max': '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
+  'person.crop.circle': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3.2"/><path d="M6.3 18.3c1.3-2 3.3-3.1 5.7-3.1s4.4 1.1 5.7 3.1"/>',
+  cloud: '<path d="M7.2 18.5h10a3.9 3.9 0 0 0 .6-7.7 5.6 5.6 0 0 0-10.7-1.3A4.5 4.5 0 0 0 7.2 18.5z"/>',
   'ellipsis': F('M5.3 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M15.7 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0'),
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;
@@ -475,6 +477,12 @@ function mainMenu(anchor) {
       { label: '일정 업데이트', sub: '바뀐 내용을 Claude와 반영 · 날짜 옮기기', icon: 'refresh', run: () => updateSheet(t) },
       { label: 'Claude 일정 붙여넣기', sub: '항공편 시각·게이트 업데이트도', icon: 'doc.on.clipboard', run: pasteSheet },
     ],
+    [
+      GOOG.connected() && GOOG.has(GOOG.S_CAL)
+        ? { label: '구글 캘린더에 넣기', sub: t.gcal ? '켜짐 · 바뀌면 캘린더도 바뀌어요' : '‘여행메이트’ 캘린더', icon: 'calendar', checked: !!t.gcal, run: () => setGcal(t, !t.gcal) }
+        : { label: '구글 캘린더 연동', sub: '구글 계정 연결', icon: 'calendar', run: googleSheet },
+      { label: '캘린더 파일로 내보내기', sub: '.ics · 구글·iPhone 캘린더에 추가', icon: 'calendar.plus', run: () => exportIcs(t) },
+    ],
     [{ label: '모든 여행', icon: 'square.stack', run: goHome }],
     [{ label: '여행 삭제', icon: 'trash', role: 'destructive', run: () => deleteTrip(t) }],
   ]);
@@ -490,7 +498,10 @@ function homeMenu(anchor) {
       { label: '백업 파일 저장', icon: 'tray.up', run: async () => { const n = await exportData(); toast(n ? `백업 파일을 저장했어요 (티켓 ${n}장 포함)` : '백업 파일을 저장했어요'); } },
       { label: '백업 파일 불러오기', icon: 'tray.down', run: () => $('#import-file').click() },
     ],
-    [{ label: '구글 지도 저장 장소', sub: '테이크아웃 파일로 가져오기', icon: 'star', run: savedSheet }],
+    [
+      { label: '구글 계정 연동', sub: GOOG.connected() ? GOOG.account().email : '캘린더 동기화 · 드라이브 백업', icon: 'person.crop.circle', run: googleSheet },
+      { label: '구글 지도 저장 장소', sub: '테이크아웃 파일로 가져오기', icon: 'star', run: savedSheet },
+    ],
     [{ label: '도움말', icon: 'info.circle', run: about }],
   ]);
 }
@@ -669,7 +680,7 @@ function pastRow(t) {
 function renderHome() {
   const el = $('#tab-home');
   if (!state.trips.length) {
-    el.innerHTML = `<div class="lt"><h1>내 여행</h1></div>${installCard()}
+    el.innerHTML = `<div class="lt"><h1>내 여행</h1></div>${installCard()}${gNote()}
       <div class="empty">
         ${icon('airplane', 'big')}
         <h2>여행을 시작해 볼까요?</h2>
@@ -688,7 +699,7 @@ function renderHome() {
   const head = (h, s = '') => `<div class="section-head prominent"><span class="h">${h}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`;
   el.innerHTML = `
     <div class="lt"><h1>내 여행</h1><p class="lt-sub">여행 ${state.trips.length}개</p></div>
-    ${installCard()}
+    ${installCard()}${gNote()}
     ${g.now.length ? head('여행 중') + g.now.map((t) => tripCard(t, 'now', today)).join('') : ''}
     ${g.soon.length ? head('다가오는 여행', `${g.soon.length}개`) + g.soon.map((t) => tripCard(t, 'soon', today)).join('') : ''}
     ${g.past.length ? head('지난 여행', `${g.past.length}개`) + `<div class="list past">${g.past.map(pastRow).join('')}</div>` : ''}
@@ -939,6 +950,7 @@ function renderPlan() {
       <p class="lt-sub">${fmtRange(t, true)} · ${days.length}일</p>
     </div>
     ${departCards(t)}
+    ${gNote()}
     ${ui.updUndo && ui.updUndo.tripId === t.id ? `<div class="list"><button class="row tint" data-a="upd-undo">${icon('arrow.uturn', 'lead')}<span class="c"><span>업데이트 전 일정으로 되돌리기</span><small>방금 반영한 일정 변경을 취소해요</small></span></button></div>` : ''}
     <div class="strip-wrap" id="strip-wrap"><div class="daystrip" id="daystrip" role="group" aria-label="날짜 선택">${strip}</div></div>
     <div class="section-head prominent">
@@ -2852,7 +2864,7 @@ function renderTickets() {
       <div class="list">${rows.map(({ m, it }) => ticketTimeRow(m, it, nums.get(it.id), color)).join('')}</div>`;
   }).join('');
   el.innerHTML = `${head}${html}
-    <p class="hint">${icon('lock')} 티켓 파일은 이 기기에만 보관돼요. 다른 기기로 옮길 때는 내 여행 화면의 ⋯ → 백업 파일 저장을 쓰세요. 홈 화면에 추가해 쓰면 브라우저가 파일을 지우지 않아요.</p>`;
+    <p class="hint">${icon('lock')} 티켓 파일은 이 기기에 보관돼요. 다른 기기로 옮길 때는 구글 드라이브 백업이나 내 여행 화면의 ⋯ → 백업 파일 저장을 쓰세요. 홈 화면에 추가해 쓰면 브라우저가 파일을 지우지 않아요.</p>`;
 }
 // 티켓 탭의 일정별 줄: 왼쪽에 연결된 일정의 시각, 가운데 티켓 이름과 일정(번호·항공편), 오른쪽에 미리보기
 function ticketTimeRow(m, it, n, color) {
@@ -3070,6 +3082,7 @@ function about() {
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('refresh', '#0071A4', '일정 업데이트', '일정이 바뀌면 여행 안 ⋯ → 일정 업데이트에 바뀐 내용을 적어 Claude에게 보내고, 답변을 붙여넣으세요. 바뀐 곳·새 일정·빠지는 일정을 비교해 보여 주고, 고른 것만 반영해요. 날짜만 밀렸다면 여행 정보 편집에서 시작일을 바꾸면 일정도 함께 옮겨져요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
+        ${row('person.crop.circle', '#1A73E8', '구글 캘린더 · 드라이브', '첫 화면 ⋯ → 구글 계정 연동. 연결하면 여행을 구글 캘린더의 ‘여행메이트’ 캘린더에 넣고, 앱에서 고치면 캘린더도 따라 바뀌어요. 일정·저장 장소·티켓은 구글 드라이브에 자동 백업돼서 다른 휴대폰에서 연결하면 그대로 불러올 수 있어요. 로그인 없이도 여행 안 ⋯ → 캘린더 파일로 내보내기로 구글·iPhone 캘린더에 넣을 수 있어요.')}
         ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 티켓 탭에서는 날짜별·시간순으로 모아 보여 주고, 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
       <div class="section-head">앱처럼 쓰기</div>
@@ -3077,9 +3090,219 @@ function about() {
         ${row('plus.square', '#8E8E93', 'iPhone · iPad', 'Safari의 공유 버튼 → 홈 화면에 추가')}
         ${row('plus.square', '#8E8E93', 'Android', 'Chrome 메뉴 ⋮ → 앱 설치 또는 홈 화면에 추가')}
       </div>
-      <div class="list">${row('lock', '#8E8E93', '개인정보', '일정과 티켓 파일은 이 기기의 브라우저에만 저장돼요. 다른 기기로 옮기려면 백업 파일 저장·불러오기를 쓰세요 (티켓도 함께 담겨요). iPhone은 Safari와 홈 화면 앱의 저장 공간이 따로라서, 홈 화면 앱으로 쓸 거라면 그 안에서 추가하세요.')}</div>
+      <div class="list">${row('lock', '#8E8E93', '개인정보', '일정과 티켓 파일은 이 기기의 브라우저에 저장돼요. 다른 기기로 옮기려면 구글 드라이브 백업이나 백업 파일 저장·불러오기를 쓰세요 (티켓도 함께 담겨요). 구글에 연결하면 일정은 내 구글 계정(캘린더·드라이브)으로만 보내고, 로그인 토큰은 이 기기에만 남아요. iPhone은 Safari와 홈 화면 앱의 저장 공간이 따로라서, 홈 화면 앱으로 쓸 거라면 그 안에서 추가하세요.')}</div>
       <p class="section-foot">장소 정보: © OpenStreetMap contributors (Overpass API, Nominatim). 영업시간 등은 실제와 다를 수 있어요.</p>`,
   });
+}
+
+/* ---------- 구글 계정 연동 (캘린더 · 드라이브 백업) ---------- */
+// 받침에 맞는 조사: 도쿄를 · 제주도를 · 부산을 (한글이 아니면 '을(를)')
+function eul(w) {
+  const c = String(w).trim().slice(-1).charCodeAt(0);
+  if (c >= 0xAC00 && c <= 0xD7A3) return (c - 0xAC00) % 28 ? '을' : '를';
+  return '을(를)';
+}
+function fmtWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return isoDate(d) === isoDate(new Date()) ? `오늘 ${hm}` : `${fmtDate(isoDate(d))} ${hm}`;
+}
+// 여행 목록·일정 탭 위의 한 줄 알림: 반영 못 한 변경 · 다른 기기의 더 최근 백업 · 오류
+function gNoteInner() {
+  if (!GOOG.connected()) return '';
+  const s = GOOG.status();
+  const row = (a, ic, t, sub, warn = false) => `<div class="list g-note tight"><button class="row tint" data-g="${a}">${icon(ic, warn ? 'lead warn' : 'lead')}<span class="c"><span>${t}</span><small>${esc(sub)}</small></span>${icon('chevron.right', 'chev')}</button></div>`;
+  if (s.remote) return row('open', 'tray.down', '드라이브에 더 최근 백업이 있어요', `${s.remote.label} · ${fmtWhen(s.remote.at)} · 불러올지 정해 주세요`);
+  if (s.pending && !GOOG.tokenOk()) return row('reconnect', 'refresh', '구글에 반영 안 된 변경이 있어요', '눌러서 다시 연결하면 바로 반영해요');
+  if (s.err && !s.busy) return row('open', 'exclamation.circle', '구글에 반영하지 못했어요', s.err, true);
+  return '';
+}
+const gNote = () => `<div data-gnote>${gNoteInner()}</div>`;
+function renderGNote() { $$('[data-gnote]').forEach((e) => { e.innerHTML = gNoteInner(); }); }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-g]');
+  if (!b) return;
+  if (b.dataset.g === 'reconnect') GOOG.signIn('sheet'); else googleSheet();
+});
+
+let gEditCid = false;
+function gSheetHtml() {
+  const origin = GOOG.appOrigin(), uri = GOOG.redirectUri();
+  const intro = `<p class="sheet-intro">${icon('person.crop.circle')}<span>구글 계정을 연결하면 여행 일정을 구글 캘린더에 넣고 바뀔 때마다 맞춰 주고, 일정·저장 장소·티켓을 구글 드라이브에 백업해요.</span></p>`;
+  if (!GOOG.configured() || gEditCid) {
+    const step = (n, t, sub, href) => (href
+      ? `<a class="row tint" href="${href}" target="_blank" rel="noopener"><span class="sv-no">${n}</span><span class="c"><span>${t}</span><small>${sub}</small></span>${icon('arrow.up.right', 'chev')}</a>`
+      : `<div class="row"><span class="sv-no">${n}</span><span class="c"><span>${t}</span><small>${sub}</small></span></div>`);
+    const kv = (k, v) => `<div class="row kv g-kv"><span class="c"><small>${k}</small><code>${esc(v)}</code></span><button class="btn tinted sm" data-copy="${esc(v)}">${icon('doc.on.doc')}복사</button></div>`;
+    return `${intro}
+      <p class="hint g-why">이 앱은 서버 없이 돌아가서, 처음 한 번 내 구글 클라우드에서 ‘OAuth 클라이언트 ID’를 만들어 넣어야 해요(10분쯤, 무료). 만든 ID는 나만 쓰는 앱 이름표예요.</p>
+      <div class="section-head">처음 한 번 준비</div>
+      <div class="list sv-steps">
+        ${step(1, '구글 클라우드에서 새 프로젝트 만들기', '이름은 아무거나 (예: tripmate)', 'https://console.cloud.google.com/projectcreate')}
+        ${step(2, 'API 두 개 사용 설정', '‘Google Calendar API’와 ‘Google Drive API’를 검색해 ‘사용’', 'https://console.cloud.google.com/apis/library')}
+        ${step(3, 'OAuth 동의 화면 만들기', '앱 이름 ‘여행메이트’ · 대상 ‘외부’ · 테스트 사용자에 내 Gmail 추가', 'https://console.cloud.google.com/auth/overview')}
+        ${step(4, '클라이언트 만들기 → ‘웹 애플리케이션’', '아래 두 주소를 그대로 넣고 만들기', 'https://console.cloud.google.com/auth/clients')}
+      </div>
+      <div class="list">${kv('승인된 JavaScript 원본', origin)}${kv('승인된 리디렉션 URI', uri)}</div>
+      <div class="section-head">5. 만든 클라이언트 ID 붙여넣기</div>
+      <div class="list"><div class="row field"><input id="gg-cid" value="${esc(GOOG.clientId())}" placeholder="123456-abc….apps.googleusercontent.com" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></div></div>
+      <div class="pad"><button class="btn filled wide" id="gg-save">저장하고 구글로 연결</button></div>
+      <p class="section-foot">처음 연결할 때 ‘Google에서 확인하지 않은 앱’이라고 나오면 ‘고급 → 여행메이트(으)로 이동’을 누르세요. 내가 만든 테스트용 앱이라서 그래요. 권한 화면에서는 캘린더와 드라이브 항목을 모두 체크해 주세요.</p>`;
+  }
+  if (!GOOG.connected()) {
+    return `${intro}
+      <div class="pad"><button class="btn filled wide" id="gg-connect">${icon('person.crop.circle')}구글로 연결</button></div>
+      <div class="list">
+        <div class="row help"><span class="sq" style="--c:#1A73E8">${icon('calendar')}</span><span class="c"><b>구글 캘린더</b><span>앱이 만든 ‘여행메이트’ 캘린더에만 일정을 넣고 고쳐요. 내 다른 일정은 보지 않아요.</span></span></div>
+        <div class="row help"><span class="sq" style="--c:#0F9D58">${icon('cloud')}</span><span class="c"><b>구글 드라이브 백업</b><span>드라이브의 앱 전용 숨은 공간에만 저장해요. 내 드라이브의 다른 파일은 보지 않아요.</span></span></div>
+      </div>
+      <p class="section-foot">로그인은 구글 화면에서 하고, 앱에는 비밀번호가 남지 않아요. <button class="link" id="gg-cid-edit">클라이언트 ID 바꾸기</button></p>`;
+  }
+  const s = GOOG.status(), a = GOOG.account(), inf = GOOG.info(), ok = GOOG.tokenOk();
+  const status = s.busy ? `<div class="sv-status g-st" role="status">${spinner()}<span>${esc(s.busy)}</span></div>`
+    : !ok ? `<div class="list"><div class="row g-warn">${icon('exclamation.circle', 'lead')}<span class="c"><span>연결 시간이 끝났어요</span><small>서버 없는 앱은 구글 보안 정책상 한 시간마다 다시 연결해야 해요.${s.pending ? ' 그동안 바뀐 일정은 다시 연결하면 반영돼요.' : ''}</small></span></div><button class="row tint" id="gg-reconnect">${icon('refresh', 'lead')}다시 연결</button></div>`
+      : s.remote ? ''
+      : s.err ? `<p class="sv-done g-st g-err">${icon('exclamation.circle')}<span>${esc(s.err)}</span></p>`
+        : `<p class="sv-done g-st">${icon('checkmark.circle.fill')}<span>${s.pending ? '곧 반영해요…' : '캘린더·드라이브에 모두 반영됐어요'}${s.last ? ` · ${fmtWhen(s.last)}` : ''}</span></p>`;
+  const today = isoDate(new Date());
+  const trips = sortedTrips();
+  const upcoming = trips.filter((t) => tripPhase(t, today) !== 'past' && !t.gcal);
+  const calRows = trips.map((t) => {
+    const cs = GOOG.calState(t), past = tripPhase(t, today) === 'past';
+    const sub = [fmtRange(t, true), cs === 'ok' ? '반영됨' : cs === 'wait' ? '반영 대기' : past ? '지난 여행' : ''].filter(Boolean).join(' · ');
+    return `<label class="row kv"><span class="c"><span>${esc(t.name)}</span><small>${sub}</small></span><span class="switch"><input type="checkbox" data-gcal="${esc(t.id)}" ${t.gcal ? 'checked' : ''} aria-label="${esc(t.name)} 구글 캘린더에 넣기"><i aria-hidden="true"></i></span></label>`;
+  }).join('');
+  const reask = (what) => `<div class="list"><div class="row g-warn">${icon('exclamation.circle', 'lead')}<span class="c"><span>${what} 권한을 허락하지 않았어요</span><small>다시 연결할 때 구글 화면에서 ${what} 항목을 체크해 주세요</small></span></div><button class="row tint" id="gg-reconnect">${icon('refresh', 'lead')}다시 연결</button></div>`;
+  return `
+    <div class="list"><div class="row g-acct"><span class="g-av" aria-hidden="true">${esc((a.name || a.email || '?').trim().charAt(0).toUpperCase())}</span><span class="c"><b>${esc(a.name || '구글 계정')}</b><small>${esc(a.email)}</small></span></div></div>
+    ${status}
+    ${s.remote ? `<div class="section-head">드라이브에 더 최근 백업이 있어요</div>
+      <div class="list"><div class="row"><span class="c"><span>${esc(s.remote.label)} · ${esc(fmtWhen(s.remote.at))}</span><small>여행 ${s.remote.trips}개 · 다른 기기에서 백업했어요. 이 기기 일정과 달라서 자동 백업을 멈췄어요.</small></span></div>
+        <button class="row tint" id="gg-restore">${icon('tray.down', 'lead')}<span class="c"><span>드라이브에서 불러오기</span><small>이 기기 일정을 드라이브 백업으로 바꿔요</small></span></button>
+        <button class="row tint" id="gg-overwrite">${icon('tray.up', 'lead')}<span class="c"><span>이 기기 일정으로 덮어쓰기</span><small>드라이브 백업을 이 기기 일정으로 바꿔요</small></span></button></div>` : ''}
+    <div class="section-head"><span>구글 캘린더</span><span>‘여행메이트’ 캘린더</span></div>
+    ${!GOOG.has(GOOG.S_CAL) ? reask('캘린더') : `
+      ${upcoming.length ? `<div class="pad"><button class="btn tinted wide" id="gg-cal-all">${icon('calendar.plus')}다가오는 여행 ${upcoming.length}개 캘린더에 넣기</button></div>` : ''}
+      ${trips.length ? `<div class="list">${calRows}</div>` : '<p class="hint">아직 여행이 없어요.</p>'}
+      ${inf.calId ? `<div class="list"><a class="row tint" href="${esc(GOOG.calUrl())}" target="_blank" rel="noopener">${icon('calendar', 'lead')}구글 캘린더에서 보기${icon('arrow.up.right', 'chev')}</a></div>` : ''}
+      <p class="section-foot">시간을 정한 일정은 그 시각에, 시간 미정 장소는 날마다 종일 일정 하나로, 비행기는 출발 3시간 전 알림과 함께 들어가요. 앱에서 고치면 캘린더도 바뀌어요(캘린더에서 직접 고친 일정은 앱에서 그 일정을 바꿀 때 앱 내용으로 덮어써져요).</p>`}
+    <div class="section-head">구글 드라이브 백업</div>
+    ${!GOOG.has(GOOG.S_DRIVE) ? reask('드라이브') : `
+      <div class="list">
+        <label class="row kv"><span class="c"><span>자동 백업</span><small>일정이 바뀌면 몇 초 뒤에 백업해요</small></span><span class="switch"><input type="checkbox" id="gg-auto" ${inf.auto ? 'checked' : ''}><i aria-hidden="true"></i></span></label>
+        <div class="row kv"><span>마지막 백업</span><span class="v">${inf.lastBackup ? esc(fmtWhen(inf.lastBackup)) : '아직 없어요'}</span></div>
+        <button class="row tint" id="gg-backup" ${s.busy ? 'disabled' : ''}>${icon('tray.up', 'lead')}지금 백업</button>
+        ${inf.hasRemote && !s.remote ? `<button class="row tint" id="gg-restore" ${s.busy ? 'disabled' : ''}>${icon('tray.down', 'lead')}드라이브에서 불러오기</button>` : ''}
+      </div>
+      <p class="section-foot">일정·구글 저장 장소·티켓 파일을 드라이브의 앱 전용 숨은 공간에 보관해요. 내 드라이브 목록에는 보이지 않고, 드라이브 설정 → 앱 관리에서 지울 수 있어요. 다른 휴대폰에서 연결하면 그대로 불러올 수 있어요.${inf.bigTickets ? ` 5MB가 넘는 티켓 ${inf.bigTickets}장은 올리지 못했어요.` : ''}</p>`}
+    <div class="list"><button class="row tint destructive" id="gg-signout">연결 해제</button></div>
+    <p class="section-foot">연결을 해제해도 구글 캘린더의 ‘여행메이트’ 캘린더와 드라이브 백업은 그대로 남아요.</p>`;
+}
+function googleSheet() {
+  gEditCid = false;
+  const render = () => { const box = $('#gg-body'); if (box) box.innerHTML = gSheetHtml(); };
+  openSheet({
+    title: '구글 계정 연동',
+    left: cancelBtn('닫기'),
+    large: true,
+    body: '<div id="gg-body"></div>',
+    onMount: () => {
+      render();
+      const tok = sheetToken;
+      const off = GOOG.on(() => { if (sheetToken !== tok) { off(); return; } render(); });
+      const box = $('#gg-body');
+      box.addEventListener('change', (e) => {
+        const c = e.target.closest('[data-gcal]');
+        if (c) {
+          const t = state.trips.find((x) => x.id === c.dataset.gcal);
+          if (t) setGcal(t, c.checked);
+          return;
+        }
+        if (e.target.id === 'gg-auto') GOOG.setAuto(e.target.checked);
+      });
+      box.addEventListener('click', async (e) => {
+        const cp = e.target.closest('[data-copy]');
+        if (cp) { copyText(cp.dataset.copy, '복사했어요'); return; }
+        const b = e.target.closest('button, a');
+        if (!b || !b.id) return;
+        switch (b.id) {
+          case 'gg-save': {
+            const v = $('#gg-cid').value.trim();
+            if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(v)) { toast('클라이언트 ID는 ‘…apps.googleusercontent.com’으로 끝나요', 'err'); return; }
+            GOOG.setClientId(v); gEditCid = false; GOOG.signIn('sheet');
+            break;
+          }
+          case 'gg-cid-edit': gEditCid = true; render(); break;
+          case 'gg-connect': case 'gg-reconnect': GOOG.signIn('sheet'); break;
+          case 'gg-cal-all': {
+            const today = isoDate(new Date());
+            state.trips.forEach((t) => { if (tripPhase(t, today) !== 'past') t.gcal = 1; });
+            save(); render(); gCalRun();
+            break;
+          }
+          case 'gg-backup': {
+            try {
+              const r = await GOOG.backup();
+              if (r.conflict) toast('다른 기기에서 더 최근에 백업했어요. 불러올지 덮어쓸지 골라 주세요', 'err');
+              else toast(r.up ? '구글 드라이브에 백업했어요' : '드라이브 백업이 이미 최신이에요');
+            } catch (x) { toast(x.message, 'err'); }
+            break;
+          }
+          case 'gg-restore': gRestore(); break;
+          case 'gg-overwrite': {
+            if (!(await confirmDestructive('드라이브 백업을 이 기기의 일정으로 바꿔요. 다른 기기에서 백업한 내용은 사라져요.', '덮어쓰기'))) return;
+            try { await GOOG.backup({ force: true }); toast('이 기기 일정으로 드라이브 백업을 바꿨어요'); } catch (x) { toast(x.message, 'err'); }
+            break;
+          }
+          case 'gg-signout': {
+            if (!(await confirmDestructive('구글 계정 연결을 해제해요. 캘린더와 드라이브 백업은 구글에 그대로 남아요.', '연결 해제'))) return;
+            GOOG.signOut(); renderGNote(); toast('구글 계정 연결을 해제했어요');
+            break;
+          }
+        }
+      });
+    },
+  });
+}
+// 여행 하나를 캘린더에 넣거나 뺀다
+function setGcal(t, on) {
+  if (on) t.gcal = 1; else delete t.gcal;
+  save();
+  if (!GOOG.tokenOk()) { toast('다시 연결하면 구글 캘린더에 반영해요'); return; }
+  gCalRun(on ? `‘${t.name}’${eul(t.name)} 구글 캘린더에 넣었어요` : `‘${t.name}’${eul(t.name)} 구글 캘린더에서 뺐어요`);
+}
+async function gCalRun(msg) {
+  const r = await GOOG.run();
+  if (!r) { const e = GOOG.status().err; if (e) toast(e, 'err'); return; }
+  const c = r.cal;
+  if (msg) toast(msg);
+  else if (c && (c.add || c.upd || c.del)) toast(`구글 캘린더에 반영했어요 · ${[c.add ? `추가 ${c.add}` : '', c.upd ? `수정 ${c.upd}` : '', c.del ? `삭제 ${c.del}` : ''].filter(Boolean).join(' · ')}`);
+}
+async function gRestore() {
+  let r = GOOG.status().remote;
+  try { r = r || await GOOG.check(); } catch (x) { toast(x.message, 'err'); return; }
+  if (!r) { toast('드라이브에 백업이 없어요', 'err'); return; }
+  if (!(await confirmDestructive(`드라이브 백업(${r.label} · ${fmtWhen(r.at)} · 여행 ${r.trips}개)으로 이 기기의 일정을 바꿔요. 이 기기에만 있는 일정은 사라져요.`, '불러오기'))) return;
+  const before = state.cur, inTrip = ui.view === 'trip';
+  try {
+    const out = await GOOG.restore();
+    save();
+    if (state.cur !== before) resetTripUI();
+    if (inTrip && !state.trips.some((t) => t.id === before)) goHome({ animate: false }); else renderAll();
+    toast(`드라이브에서 여행 ${out.trips}개를 불러왔어요${out.tickets ? ` · 티켓 ${out.tickets}장` : ''}`);
+  } catch (x) { toast(x.message || '불러오지 못했어요', 'err'); }
+}
+// 로그인 없이: 여행 일정을 캘린더 파일(.ics)로 — 구글 캘린더(가져오기)·iPhone 캘린더에서 열 수 있다
+function exportIcs(t) {
+  const blob = new Blob([GOOG.ics(t)], { type: 'text/calendar;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tripmate-${t.start}.ics`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('캘린더 파일을 저장했어요 · 파일을 열면 캘린더에 추가돼요');
 }
 
 /* ---------- 설치 (PWA) ---------- */
@@ -3097,3 +3320,11 @@ startNav();
 TK.ready.then(refreshView);
 checkImportHash();
 window.addEventListener('hashchange', checkImportHash);
+// 구글 로그인에서 돌아왔으면 연동 화면부터
+{
+  const gr = GOOG.redirect;
+  if (gr && gr.ok) googleSheet();
+  else if (gr && gr.error) { toast(gr.error === 'access_denied' ? '구글 연결을 취소했어요' : '구글 연결을 마치지 못했어요. 다시 시도해 주세요', 'err'); if (gr.ret === 'sheet') googleSheet(); }
+  GOOG.on(renderGNote);
+  GOOG.boot().then(() => { renderGNote(); if (gr && gr.ok && GOOG.account().email) toast(`${GOOG.account().email} 계정에 연결했어요`); });
+}

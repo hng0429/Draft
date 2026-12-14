@@ -141,6 +141,7 @@ function loadState() {
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
   catch { toast('저장하지 못했어요. 저장 공간이 부족해요', 'err'); }
+  window.dispatchEvent(new Event('tm-change'));   // 구글 캘린더·드라이브 자동 반영
 }
 function trip() { return state.trips.find((t) => t.id === state.cur) || state.trips[0] || null; }
 function findItem(id) { const t = trip(); return t ? t.items.find((i) => i.id === id) : null; }
