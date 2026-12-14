@@ -417,6 +417,7 @@ window.addEventListener('scroll', onScroll, { passive: true });
 
 function switchTab(tab) {
   ui.tab = tab;
+  if (tab !== 'map' || !$('#tab-map').classList.contains('active')) mapEnter = true;
   $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + tab));
   $$('#tabbar [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   $('#tabbar').style.setProperty('--i', TABS.findIndex(([k]) => k === tab));
@@ -974,7 +975,7 @@ function openItemDetail(it) {
       $('#d-del').onclick = () => deleteItem(it, '이 일정을 삭제할까요?', '일정 삭제');
       if (!it.place) return;
       $('#d-nav').onclick = () => openNav(it.place, it.place.name);
-      $('#d-map').onclick = () => { closeSheet(); ui.focus = { lat: it.place.lat, lon: it.place.lon }; ui.day = it.date; switchTab('map'); };
+      $('#d-map').onclick = () => { closeSheet(); ui.focus = { lat: it.place.lat, lon: it.place.lon }; ui.day = it.date; ui.mapAll = false; ui.mapSel = it.id; switchTab('map'); };
       $('#d-near').onclick = () => {
         closeSheet();
         ui.origin = it.id;
@@ -2029,9 +2030,13 @@ function undoRoute() {
    하루 동선: 번호 핀(= 일정 목록의 번호)을 시간순으로 잇고, 아래 카드 줄에 같은 번호의 일정과 다음 장소까지의 이동을 보여 준다.
    카드를 넘기면 핀이 따라 강조되고, 핀을 누르면 카드가 따라온다. ‘전체 일정’은 날짜별 색으로 모든 날의 동선을 겹쳐 보여 준다. */
 let map, layers, mapBounds = [], flightBounds = [], stopMarkers = {}, rpGuard = 0;
+// mapKey: 지금 지도가 맞춰 보여 주는 대상(여행·날짜·장소 위치). 같으면 다시 그려도 보던 화면을 그대로 둔다.
+// mapEnter: 다른 탭에서 막 들어왔는지 (그땐 움직이는 대신 바로 보여 준다)
+let mapKey = '', mapEnter = true;
 function ensureMap() {
   if (map) return;
-  map = L.map('map', { zoomControl: false, attributionControl: true }).setView([37.5665, 126.978], 12);
+  // zoomSnap 0: 손가락으로 벌린 만큼 그대로 멈추고(정수 배율로 튕기지 않음), 화면 맞춤도 딱 맞는 배율을 쓴다
+  map = L.map('map', { zoomControl: false, attributionControl: true, zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: 90 }).setView([37.5665, 126.978], 12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
@@ -2051,9 +2056,39 @@ function mapPad() {
   const ref = !P.hidden && P.offsetHeight ? P.getBoundingClientRect().top : $('#tabbar').getBoundingClientRect().top;
   return { paddingTopLeft: [36, Math.max(60, top)], paddingBottomRight: [36, Math.max(40, innerHeight - ref + 28)] };
 }
-function fitMap() {
-  if (mapBounds.length) map.fitBounds(mapBounds.length === 1 ? [mapBounds[0], mapBounds[0]] : mapBounds, { ...mapPad(), maxZoom: mapBounds.length === 1 ? 16 : 17 });
-  else if (ui.gps) map.setView([ui.gps.lat, ui.gps.lon], 15);
+// 버튼·카드 줄에 가리지 않는 영역 안에 points 가 들어오는 중심·배율.
+// min 보다 더 줄여야 다 들어오면 min 에서 멈추고 anchor 를 그 영역 가운데에 둔다.
+function frame(points, { max = 17, min = 3, anchor = null } = {}) {
+  const p = mapPad(), tl = L.point(p.paddingTopLeft), br = L.point(p.paddingBottomRight);
+  const b = L.latLngBounds(points);
+  let z = map.getBoundsZoom(b, false, tl.add(br));
+  const short = z < min;
+  z = Math.max(min, Math.min(max, Math.floor(z * 4) / 4));
+  const mid = short && anchor ? map.project(anchor, z) : map.project(b.getSouthWest(), z).add(map.project(b.getNorthEast(), z)).divideBy(2);
+  return { center: map.unproject(mid.add(br.subtract(tl).divideBy(2)), z), zoom: z };
+}
+// 지도를 부드럽게 옮긴다: 배율이 같고 가까우면 미끄러지듯, 아니면 살짝 멀어졌다 다가가듯 (동작 줄이기: 바로)
+function glide({ center, zoom }, instant = false) {
+  zoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), zoom));
+  if (instant || reduceMotion.matches) { map.setView(center, zoom, { animate: false }); return; }
+  const z0 = map.getZoom(), dz = Math.abs(zoom - z0), W = Math.max(320, map.getSize().x);
+  const px = map.project(map.getCenter(), z0).distanceTo(map.project(center, z0));
+  if (dz < 0.05 && px < 3) return;
+  if (dz < 0.05 && px < W * 1.5) { map.panTo(center, { animate: true, duration: 0.5, easeLinearity: 0.2 }); return; }
+  map.flyTo(center, zoom, { duration: Math.min(1.2, 0.45 + 0.08 * dz + 0.3 * Math.log2(1 + px / W)), easeLinearity: 0.2 });
+}
+function overview() {
+  if (mapBounds.length) return frame(mapBounds, { max: mapBounds.length === 1 ? 16 : 17 });
+  if (ui.gps) return { center: L.latLng(ui.gps.lat, ui.gps.lon), zoom: 15 };
+  return null;
+}
+function fitMap(instant = false) { const v = overview(); if (v) glide(v, instant); }
+// 고른 곳을 따라가며 확대: 이 장소와 카드에 적힌 다음 장소까지를 함께 보여 준다
+function stopView(cur) {
+  const s = cur.s, here = [s.pt.lat, s.pt.lon];
+  if (s.x.flight && !s.arr) return s.out ? frame([here, [s.out.lat, s.out.lon]], { max: 14 }) : frame([here], { max: 14 });
+  if (cur.next && s.out) return frame([[s.out.lat, s.out.lon], cur.next], { max: 17, min: 12.5, anchor: here });
+  return frame([here], { max: 16.5 });
 }
 // 하루의 동선 그리기. sel=true 이면 카드와 연결해 고를 수 있게 마커를 기억한다
 function drawDay(t, day, color, sel) {
@@ -2069,7 +2104,8 @@ function drawDay(t, day, color, sel) {
     const m = L.marker(ll, { icon: pinIcon(label, style), title: s.arr ? `${apName(x.flight.to)} 도착` : x.title, zIndexOffset: z, keyboard: false })
       .on('click', () => { if (sel) selectStop(id); else { ui.mapAll = false; ui.day = day; ui.mapSel = id; renderMap(); } })
       .addTo(layers.plan);
-    if (sel) stopMarkers[id] = { m, label, style, z, s };
+    const nx = stops[k + 1];
+    if (sel) stopMarkers[id] = { m, label, style, z, s, next: nx ? [nx.pt.lat, nx.pt.lon] : null };
     // 같은 날 도착하는 항공편: 도착 공항 핀 (보라)
     if (x.flight && !s.arr && s.out) {
       flightBounds.push([s.out.lat, s.out.lon]);
@@ -2077,7 +2113,6 @@ function drawDay(t, day, color, sel) {
         .on('click', () => (sel ? selectStop(id) : null)).addTo(layers.plan);
     }
     // 다음 장소까지의 선 + 가운데 방향 화살표
-    const nx = stops[k + 1];
     if (!nx || !s.out) return;
     const a = [s.out.lat, s.out.lon], b = [nx.pt.lat, nx.pt.lon];
     if (s.to < 15) return;
@@ -2151,7 +2186,16 @@ function renderMap() {
   if (!mapBounds.length) mapBounds = flightBounds;   // 항공편만 있는 날
   if (stopMarkers[ui.mapSel]) selectStop(ui.mapSel, { pan: false, scroll: 'instant' });
   map.invalidateSize({ pan: false });   // 탭이 막 보이게 된 경우: 크기를 먼저 맞춰야 화면 맞춤이 정확하다
-  if (ui.focus) { map.setView([ui.focus.lat, ui.focus.lon], 17); ui.focus = null; } else fitMap();
+  // 보던 날·같은 장소들이면 화면을 그대로 두고(다른 탭에 다녀와도, 일정을 고쳐도), 바뀌었을 때만 새로 맞춘다.
+  // 지도를 보는 중에 바뀌면(날짜 바꾸기·동선 추천) 그 자리에서 부드럽게 옮겨 간다.
+  const enter = mapEnter, key = JSON.stringify([t ? t.id : '', ui.mapAll ? '*' : ui.day, mapBounds, flightBounds]);
+  mapEnter = false;
+  if (ui.focus) {
+    const f = ui.focus, cur = stopMarkers[ui.mapSel];
+    ui.focus = null;
+    glide(cur && cur.s.pt.lat === f.lat && cur.s.pt.lon === f.lon ? stopView(cur) : frame([[f.lat, f.lon]], { max: 17 }), enter);
+  } else if (key !== mapKey) fitMap(enter || !mapKey);
+  mapKey = key;
 }
 // 동선 한 곳 고르기: 핀 강조 + 카드 강조 (+ 카드 줄 스크롤 · 지도 이동)
 function selectStop(id, { pan = true, scroll = true } = {}) {
@@ -2161,7 +2205,7 @@ function selectStop(id, { pan = true, scroll = true } = {}) {
   const cur = stopMarkers[id];
   if (!cur) return;
   cur.m.setIcon(pinIcon(cur.label, cur.style, 'sel')).setZIndexOffset(3000);
-  if (pan) map.panInside(cur.m.getLatLng(), mapPad());
+  if (pan) glide(stopView(cur));
   $$('#route-panel .rc').forEach((c) => { const on = c.dataset.stop === id; c.classList.toggle('sel', on); c.setAttribute('aria-current', String(on)); });
   const card = $(`#route-panel .rc[data-stop="${CSS.escape(id)}"]`);
   if (card && scroll) {
@@ -2214,7 +2258,7 @@ $('#map-me').addEventListener('click', async () => {
     ensureMap();
     layers.me.clearLayers();
     L.marker([g.lat, g.lon], { icon: pinIcon('', '', 'me', 18), interactive: false }).addTo(layers.me);
-    map.setView([g.lat, g.lon], 16);
+    glide({ center: L.latLng(g.lat, g.lon), zoom: Math.max(map.getZoom(), 16) });
   } catch (err) { toast(err.message, 'err'); }
 });
 $('#map-fit').addEventListener('click', () => { if (map) fitMap(); });
@@ -2611,7 +2655,7 @@ function about() {
         ${row('square.stack', '#5856D6', '내 여행', '첫 화면에 등록한 여행이 모두 모여요. 여행 중인 여행은 오늘 다음 일정과 비행을, 다가오는 여행은 D-day를 보여 줘요. 카드를 누르면 들어가고, 길게 누르면 편집·공유·삭제할 수 있어요. 여행 안에서는 왼쪽 위 ‹ 버튼으로 돌아와요.')}
         ${row('calendar', '#007AFF', '일정', '여행을 만들고 날짜별로 일정과 장소를 추가하세요. 일정을 누르면 길찾기·주변 추천·지도로 바로 이어져요.')}
         ${row('fork.knife', '#FF9500', '주변 추천', '현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게를 찾아요. 일정 시간대에 맞는 카테고리를 먼저 골라 줘요.')}
-        ${row('map', '#34C759', '지도 · 번호', '일정 목록의 번호가 곧 방문 순서예요. 지도의 핀 번호, 아래 카드 번호와 같아요. 카드를 넘기면 그 핀이 강조되고, 다음 장소까지 거리·도보 시간을 보여 줘요. 날짜 메뉴에서 ‘전체 일정’을 고르면 모든 날을 색으로 나눠 보여 줘요.')}
+        ${row('map', '#34C759', '지도 · 번호', '일정 목록의 번호가 곧 방문 순서예요. 지도의 핀 번호, 아래 카드 번호와 같아요. 카드를 넘기거나 핀을 누르면 지도가 그 장소와 다음 장소까지 부드럽게 확대해 따라가고, 다음 장소까지 거리·도보 시간을 보여 줘요. 오른쪽 위 두 번째(네 모서리) 버튼을 누르면 하루 동선 전체가 다시 보여요. 날짜 메뉴에서 ‘전체 일정’을 고르면 모든 날을 색으로 나눠 보여 줘요.')}
         ${row('route', '#0062CE', '동선 추천', '가고 싶은 장소만 넣어 두면 이동 거리가 가장 짧은 순서를 찾아 일정 순서를 맞춰 줘요. 시간을 정한 일정은 그대로 두고, 바꾼 뒤에도 되돌릴 수 있어요. 거리는 직선 기준이에요.')}
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
