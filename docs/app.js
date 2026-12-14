@@ -83,6 +83,7 @@ const P = {
   airplane: '<path d="M21 4.5c-.8-.8-2.2-.7-3 .1L14.5 8 6 5.5 4 7.5l7 4-3.5 3.5-3-.5-1.5 1.5 3.5 2 2 3.5 1.5-1.5-.5-3L13 13l4 7 2-2-2.5-8.5 3.4-3.5c.8-.8.9-2.2.1-3z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   'arrow.counterclockwise': '<path d="M4.5 12a7.5 7.5 0 1 0 7.5-7.5 7.8 7.8 0 0 0-5.4 2.2L4.5 8.8"/><path d="M4.5 4.5v4.3h4.3"/>',
+  'arrow.right': '<path d="M5 12h14M13 6l6 6-6 6"/>',
   refresh: '<path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L19.5 9M19.5 4v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4.5 15M4.5 20v-5h5"/>',
   scope: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
@@ -456,6 +457,7 @@ function refreshView() {
   if (ui.tab === 'plan') renderPlan();
   if (ui.tab === 'tickets') renderTickets();
   if (ui.tab === 'map') renderMap();
+  if (ui.tab === 'near') renderResults();
 }
 
 /* ---------- 메뉴 ---------- */
@@ -469,7 +471,10 @@ function mainMenu(anchor) {
       { label: '링크로 공유', icon: 'link', run: () => shareLink(t) },
       { label: '텍스트로 공유', icon: 'share', run: () => shareTrip(t) },
     ],
-    [{ label: 'Claude 일정 붙여넣기', sub: '항공편 시각·게이트 업데이트도', icon: 'doc.on.clipboard', run: pasteSheet }],
+    [
+      { label: '일정 업데이트', sub: '바뀐 내용을 Claude와 반영 · 날짜 옮기기', icon: 'refresh', run: () => updateSheet(t) },
+      { label: 'Claude 일정 붙여넣기', sub: '항공편 시각·게이트 업데이트도', icon: 'doc.on.clipboard', run: pasteSheet },
+    ],
     [{ label: '모든 여행', icon: 'square.stack', run: goHome }],
     [{ label: '여행 삭제', icon: 'trash', role: 'destructive', run: () => deleteTrip(t) }],
   ]);
@@ -485,6 +490,7 @@ function homeMenu(anchor) {
       { label: '백업 파일 저장', icon: 'tray.up', run: async () => { const n = await exportData(); toast(n ? `백업 파일을 저장했어요 (티켓 ${n}장 포함)` : '백업 파일을 저장했어요'); } },
       { label: '백업 파일 불러오기', icon: 'tray.down', run: () => $('#import-file').click() },
     ],
+    [{ label: '구글 지도 저장 장소', sub: '테이크아웃 파일로 가져오기', icon: 'star', run: savedSheet }],
     [{ label: '도움말', icon: 'info.circle', run: about }],
   ]);
 }
@@ -526,11 +532,27 @@ function editTrip(t) {
         <label class="row kv"><span>시작</span><input type="date" class="pill-input" id="f-start" value="${d.start}"></label>
         <label class="row kv"><span>종료</span><input type="date" class="pill-input" id="f-end" value="${d.end}"></label>
       </div>
+      ${!isNew && t.items.length ? `<div class="list" id="f-shift-wrap" hidden><label class="row kv"><span class="c"><span>일정도 함께 옮기기</span><small id="f-shift-sub"></small></span><span class="switch"><input type="checkbox" id="f-shift" checked><i aria-hidden="true"></i></span></label></div>` : ''}
       ${isNew ? '' : '<div class="list"><button class="row destructive" id="f-del">여행 삭제</button></div>'}`,
     onMount: () => {
       const nameEl = $('#f-name');
       nameEl.addEventListener('input', () => { $('#f-save').disabled = !nameEl.value.trim(); });
       if (isNew) setTimeout(() => nameEl.focus(), 350);
+      // 출발일을 바꾸면 종료일도 같은 길이로 따라가고(종료일을 직접 고치지 않았다면), 일정도 함께 옮길지 고른다
+      let endTouched = false;
+      const sEl = $('#f-start'), eEl = $('#f-end');
+      const shiftDays = () => (!isNew && sEl.value ? daysBetween(t.start, sEl.value) : 0);
+      const syncShift = () => {
+        const w = $('#f-shift-wrap'), k = shiftDays();
+        if (!w) return;
+        w.hidden = !k;
+        if (k) $('#f-shift-sub').textContent = `일정 ${t.items.length}개를 ${Math.abs(k)}일 ${k > 0 ? '뒤로' : '앞으로'} 옮겨요`;
+      };
+      eEl.addEventListener('input', () => { endTouched = true; });
+      sEl.addEventListener('change', () => {
+        if (!isNew && !endTouched && sEl.value) eEl.value = addDays(t.end, shiftDays());
+        syncShift();
+      });
       $('#f-save').onclick = () => {
         const name = nameEl.value.trim();
         let start = $('#f-start').value, end = $('#f-end').value;
@@ -543,8 +565,14 @@ function editTrip(t) {
           state.trips.push(nt); save();
           openTrip(nt.id, { animate: false });
         } else {
+          const k = daysBetween(t.start, start), move = !!k && !!$('#f-shift') && $('#f-shift').checked;
+          if (move) {
+            ui.updUndo = { tripId: t.id, start: t.start, end: t.end, items: JSON.parse(JSON.stringify(t.items)), links: [] };
+            t.items.forEach((x) => { x.date = addDays(x.date, k); if (x.flight && x.flight.arrDate) x.flight.arrDate = addDays(x.flight.arrDate, k); });
+          }
           Object.assign(t, { name, start, end });
           ui.day = null; save(); renderAll();
+          if (move) { toast(`일정 ${t.items.length}개를 ${Math.abs(k)}일 ${k > 0 ? '뒤로' : '앞으로'} 옮겼어요`); return; }
         }
         toast(isNew ? '여행을 만들었어요' : '저장했어요');
       };
@@ -736,7 +764,7 @@ $('#tab-home').addEventListener('click', (e) => {
 /* ---------- 화면 이동: 여행 목록 ↔ 여행 ----------
    브라우저 방문 기록과 맞춰 Android 뒤로 버튼·Safari 가장자리 스와이프로도 목록에 돌아온다.
    전환은 View Transitions(지원 브라우저)로 iOS 내비게이션처럼 밀어 넣고 되돌린다. */
-function resetTripUI() { ui.day = null; ui.origin = 'gps'; ui.results = []; ui.searched = false; ui.status = ''; ui.focus = null; ui.mapAll = false; ui.mapSel = null; ui.routeUndo = null; }
+function resetTripUI() { ui.day = null; ui.origin = 'gps'; ui.results = []; ui.searched = false; ui.status = ''; ui.focus = null; ui.mapAll = false; ui.mapSel = null; ui.routeUndo = null; ui.updUndo = null; }
 function selectTrip(id) { if (state.cur !== id) { state.cur = id; resetTripUI(); save(); } }
 function remember() { try { sessionStorage.setItem('tripmate.view', ui.view === 'trip' ? state.cur || '' : ''); } catch { /* 사생활 보호 모드 */ } }
 function go(view, dir, animate = true) {
@@ -911,6 +939,7 @@ function renderPlan() {
       <p class="lt-sub">${fmtRange(t, true)} · ${days.length}일</p>
     </div>
     ${departCards(t)}
+    ${ui.updUndo && ui.updUndo.tripId === t.id ? `<div class="list"><button class="row tint" data-a="upd-undo">${icon('arrow.uturn', 'lead')}<span class="c"><span>업데이트 전 일정으로 되돌리기</span><small>방금 반영한 일정 변경을 취소해요</small></span></button></div>` : ''}
     <div class="strip-wrap" id="strip-wrap"><div class="daystrip" id="daystrip" role="group" aria-label="날짜 선택">${strip}</div></div>
     <div class="section-head prominent">
       <span class="h">${ui.day === 'other' ? '기간 외 일정' : `Day ${di + 1}`}</span>
@@ -938,6 +967,7 @@ $('#tab-plan').addEventListener('click', (e) => {
     case 'trip-menu': tripMenu(b); break;
     case 'optimize': optimizeSheet(ui.day); break;
     case 'route-undo': undoRoute(); break;
+    case 'upd-undo': undoUpdate(); break;
     case 'route-map': ui.mapAll = false; ui.mapSel = null; switchTab('map'); break;
   }
 });
@@ -1705,6 +1735,10 @@ function renderNear() {
     $('#results').addEventListener('click', (e) => {
       const b = e.target.closest('[data-a]');
       if (b && b.dataset.a === 'search') { search({ fresh: !!ui.status }); return; }
+      if (b && b.dataset.a === 'saved') { savedSheet(); return; }
+      if (b && b.dataset.a === 'saved-more') { ui.savedAll = true; renderResults(); return; }
+      const sv = e.target.closest('[data-saved]');
+      if (sv) { const p = SAVED.all().find((x) => x.id === sv.dataset.saved); if (p) openSaved(p); return; }
       if (b && b.dataset.a === 'far') { ui.origin = b.dataset.id; renderOrigin(); renderCats(); renderHint(); search(); return; }
       const r = e.target.closest('[data-place]');
       if (r) { const p = ui.results.find((x) => x.id === r.dataset.place); if (p) openPlace(p); }
@@ -1781,19 +1815,20 @@ function renderResults() {
     return;
   }
   if (ui.status) {
-    el.innerHTML = `${farHint()}<div class="empty">${icon('exclamation.circle', 'big')}<h2>결과를 표시할 수 없어요</h2><p>${esc(ui.status)}</p>
-      <div class="btns"><button class="btn tinted" data-a="search">다시 시도</button></div></div>`;
+    el.innerHTML = `${farHint()}${savedSection()}<div class="empty">${icon('exclamation.circle', 'big')}<h2>결과를 표시할 수 없어요</h2><p>${esc(ui.status)}</p>
+      <div class="btns"><button class="btn tinted" data-a="search">다시 시도</button></div></div>${savedLink()}`;
     return;
   }
   if (!ui.searched || !ui.results.length) {
     const it = ui.origin !== 'gps' ? findItem(ui.origin) : null;
     el.innerHTML = `<div class="empty">${icon('location', 'big')}<h2>주변 장소 찾기</h2>
       <p>현재 위치나 일정 장소를 기준으로 음식점, 카페, 쇼핑 장소를 추천해 드려요.</p>
-      <div class="btns"><button class="btn filled" data-a="search">${icon('location.fill')}${it ? `‘${esc(it.title)}’ 주변 찾기` : '현재 위치에서 찾기'}</button></div></div>`;
+      <div class="btns"><button class="btn filled" data-a="search">${icon('location.fill')}${it ? `‘${esc(it.title)}’ 주변 찾기` : '현재 위치에서 찾기'}</button></div></div>${savedLink()}`;
     return;
   }
   const c = CATS[ui.cat];
-  el.innerHTML = `${farHint()}<div class="section-head"><span>${esc(c.label)} ${ui.results.length}곳</span><span>${ui.sort === 'rec' ? '정보가 풍부하고 가까운 순' : '가까운 순'}</span></div>
+  const hasSaved = SAVED.all().length > 0;
+  el.innerHTML = `${farHint()}${savedSection()}<div class="section-head"><span>${esc(c.label)} ${ui.results.length}곳</span><span>${ui.sort === 'rec' ? '정보가 풍부하고 가까운 순' : '가까운 순'}</span></div>
     <div class="list">${ui.results.map((r) => {
       const t = r.tags;
       const name = t['name:ko'] || t.name;
@@ -1802,7 +1837,7 @@ function renderResults() {
         t.wikidata || t.wikipedia ? `<span class="badge star">${icon('star.fill')}유명</span>` : '',
         t.brand ? '<span class="badge">체인</span>' : '',
         t['diet:vegetarian'] === 'yes' || t['diet:vegan'] === 'yes' ? '<span class="badge">채식</span>' : '',
-      ].join('');
+      ].join('') + (hasSaved && SAVED.match(r) ? `<span class="badge saved">${icon('star.fill')}저장함</span>` : '');
       return `<button class="row place" data-place="${r.id}">
         <span class="glyph" style="--c:${c.color}">${icon(c.icon)}</span>
         <span class="c"><span class="title">${esc(name)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}
@@ -1810,7 +1845,137 @@ function renderResults() {
         <span class="trail"><b>${fmtDist(r.dist)}</b><small>도보 ${walkMin(r.dist)}분</small></span>
       </button>`;
     }).join('')}</div>
+    ${savedLink()}
     <p class="section-foot">${ui.via === 'nominatim' ? '기본 장소 서버가 응답하지 않아 다른 경로(Nominatim)로 찾았어요. 평소보다 결과가 적을 수 있어요. ' : ''}장소 정보: © OpenStreetMap contributors. 영업시간 등은 실제와 다를 수 있어요.</p>`;
+}
+
+/* ---------- 구글 지도 저장 장소 ----------
+   구글 테이크아웃 파일(zip · json · csv · kml)을 이 기기에서 읽어 저장해 두고, 주변 추천과 지도에 ★로 함께 보여 준다. */
+const SAVED_C = '#FF9F0A';
+// 이름만 있는 장소를 찾을 때 먼저 볼 지역: 지금 여행의 장소 범위 (+ 약 50km)
+function tripBias() {
+  const t = trip();
+  const pts = t ? t.items.filter((x) => x.place && !x.flight).map((x) => x.place) : [];
+  if (!pts.length) return null;
+  const la = pts.map((p) => p.lat), lo = pts.map((p) => p.lon);
+  return [Math.min(...lo) - 0.5, Math.max(...la) + 0.5, Math.max(...lo) + 0.5, Math.min(...la) - 0.5].map((v) => v.toFixed(4));
+}
+function savedSheet() {
+  const st = { busy: false, msg: '', pct: 0, done: '' };
+  const render = () => {
+    const box = $('#sv-body');
+    if (!box) return;
+    const ls = SAVED.lists(), n = SAVED.all().length;
+    box.innerHTML = `
+      <p class="sheet-intro">${icon('star.fill')}<span>구글 지도에 저장한 장소(별표·저장 목록)를 가져오면 주변 추천과 지도에 ★로 함께 보여 줘요. 구글은 다른 앱이 저장 장소를 바로 읽어 갈 방법을 열어 두지 않아서, 구글 테이크아웃으로 내려받은 파일을 이 기기 안에서 읽어요.</span></p>
+      ${st.busy ? `<div class="sv-status" role="status">${spinner()}<span>${esc(st.msg)}</span></div>${st.pct ? `<div class="progress"><div style="width:${Math.round(st.pct * 100)}%"></div></div>` : ''}` : ''}
+      ${st.done ? `<p class="sv-done">${icon('checkmark.circle.fill')}<span>${esc(st.done)}</span></p>` : ''}
+      <div class="pad"><button class="btn filled wide" id="sv-pick" ${st.busy ? 'disabled' : ''}>${icon('tray.down')}파일 고르기</button></div>
+      ${n ? `<div class="section-head"><span>가져온 장소 ${n}곳</span></div>
+        <div class="list">${ls.map((l) => `<div class="row kv"><span class="c"><span>${esc(l.name)}</span><small>${l.n}곳</small></span><button class="btn tinted sm destructive" data-del="${esc(l.name)}">지우기</button></div>`).join('')}</div>` : ''}
+      <div class="section-head">내려받는 방법</div>
+      <div class="list sv-steps">
+        <a class="row tint" href="https://takeout.google.com/" target="_blank" rel="noopener"><span class="sv-no">1</span><span class="c"><span>구글 테이크아웃 열기</span><small>takeout.google.com</small></span>${icon('arrow.up.right', 'chev')}</a>
+        <div class="row"><span class="sv-no">2</span><span class="c"><span>‘모두 선택 해제’ 후 두 가지만 선택</span><small>‘저장됨’(저장 목록)과 ‘지도(내 장소)’(별표한 장소)</small></span></div>
+        <div class="row"><span class="sv-no">3</span><span class="c"><span>내보내기 만들기 → 메일로 온 zip 받기</span><small>보통 몇 분 걸려요</small></span></div>
+        <div class="row"><span class="sv-no">4</span><span class="c"><span>위 ‘파일 고르기’로 zip을 그대로 고르기</span><small>zip 안의 .json · .csv 파일만 골라도 돼요</small></span></div>
+      </div>
+      <p class="section-foot">별표한 장소는 위치가 함께 들어 있어요. 저장 목록(CSV)에는 위치가 없어 장소 이름으로 찾기 때문에 몇 곳은 못 찾거나 다른 곳을 찾을 수 있어요(여행 중인 지역을 먼저 찾아요). 구글 ‘내 지도’는 KML로 내보내 고를 수 있어요. 파일은 어디에도 올리지 않아요.</p>`;
+  };
+  openSheet({
+    title: '구글 지도 저장 장소',
+    left: cancelBtn('닫기'),
+    large: true,
+    body: '<input type="file" id="sv-file" accept=".zip,.json,.geojson,.csv,.kml,application/zip,application/json,text/csv" multiple hidden><div id="sv-body"></div>',
+    onMount: () => {
+      render();
+      const tok = sheetToken;
+      $('#sv-body').addEventListener('click', async (e) => {
+        if (e.target.closest('#sv-pick')) { $('#sv-file').click(); return; }
+        const del = e.target.closest('[data-del]');
+        if (del) {
+          const name = del.dataset.del, n = SAVED.lists().find((l) => l.name === name)?.n || 0;
+          if (!(await confirmDestructive(`‘${name}’ 장소 ${n}곳을 이 앱에서 지워요. 구글 지도에는 그대로 남아요.`, '지우기'))) return;
+          state.saved = SAVED.all().filter((p) => p.list !== name);
+          save(); st.done = ''; render(); refreshView();
+        }
+      });
+      $('#sv-file').addEventListener('change', async (e) => {
+        const files = [...e.target.files];
+        e.target.value = '';
+        if (!files.length) return;
+        const alive = () => sheetToken === tok;
+        Object.assign(st, { busy: true, msg: '파일 읽는 중…', pct: 0, done: '' }); render();
+        let r;
+        try { r = await SAVED.read(files); } catch { r = null; }
+        if (!r || !r.places.length) {
+          Object.assign(st, { busy: false }); if (alive()) render();
+          toast(r ? '파일에서 장소를 찾지 못했어요. 테이크아웃 zip이나 안의 .json · .csv 파일을 골라 주세요' : '파일을 읽지 못했어요', 'err');
+          return;
+        }
+        const need = r.places.filter((p) => p.lat == null).length;
+        const missed = need ? await SAVED.locate(r.places, { bias: tripBias(), alive, onProgress: (i, n) => { Object.assign(st, { msg: `이름으로 위치 찾는 중… ${i}/${n}`, pct: i / n }); if (alive()) render(); } }) : 0;
+        SAVED.merge(r.places); save();
+        const got = r.places.filter((p) => p.lat != null).length;
+        Object.assign(st, { busy: false, pct: 0, done: `장소 ${got}곳을 가져왔어요${missed ? ` · 위치를 못 찾은 ${missed}곳은 빼었어요` : ''}` });
+        if (alive()) render();
+        toast(`구글 저장 장소 ${got}곳을 가져왔어요`);
+        refreshView();
+      });
+    },
+  });
+}
+function savedRow(p) {
+  return `<button class="row place" data-saved="${esc(p.id)}">
+    <span class="glyph" style="--c:${SAVED_C}">${icon('star.fill')}</span>
+    <span class="c"><span class="title">${esc(p.name)}</span><span class="sub">${esc([p.list, p.note].filter(Boolean).join(' · '))}</span></span>
+    <span class="trail"><b>${fmtDist(p.dist)}</b><small>도보 ${walkMin(p.dist)}분</small></span>
+  </button>`;
+}
+// 주변 추천: 기준 위치 반경 안의 저장 장소 (카테고리와 상관없이 위에)
+function savedSection() {
+  if (!SAVED.all().length || !ui.originPt) return '';
+  const list = SAVED.near(ui.originPt, ui.radius);
+  if (!list.length) return '';
+  const more = list.length > 8 && !ui.savedAll;
+  return `<div class="section-head"><span class="sv-h">${icon('star.fill')}내가 저장한 곳 ${list.length}</span><span>구글 지도 · 가까운 순</span></div>
+    <div class="list">${list.slice(0, more ? 5 : 40).map(savedRow).join('')}${more ? `<button class="row tint" data-a="saved-more">${list.length - 5}곳 더 보기</button>` : ''}</div>`;
+}
+function savedLink() {
+  const n = SAVED.all().length;
+  return `<div class="list"><button class="row tint" data-a="saved">${icon('star', 'lead')}<span class="c"><span>구글 지도 저장 장소</span><small>${n ? `${n}곳을 함께 보여 줘요 · 가져오기·관리` : '구글 지도에 저장한 장소를 가져와 함께 보기'}</small></span>${icon('chevron.right', 'chev')}</button></div>`;
+}
+function openSaved(p) {
+  const d = ui.originPt ? distM(ui.originPt, p) : null;
+  const url = /^https?:\/\//i.test(p.url || '') ? p.url : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lon}`)}`;
+  openSheet({
+    left: cancelBtn('닫기'),
+    body: `
+      <div class="detail-head with-glyph">
+        <span class="glyph lg" style="--c:${SAVED_C}">${icon('star.fill')}</span>
+        <div><h2>${esc(p.name)}</h2><p>구글 지도 · ${esc(p.list)}</p>${d != null ? `<p>${fmtDist(d)} · 도보 ${walkMin(d)}분</p>` : ''}</div>
+      </div>
+      <div class="tiles">
+        <button class="tile primary" id="sv-nav">${icon('directions')}길찾기</button>
+        ${trip() ? `<button class="tile" id="sv-add">${icon('calendar.plus')}일정 추가</button>` : ''}
+        <a class="tile" href="${esc(url)}" target="_blank" rel="noopener">${icon('map')}구글 지도</a>
+      </div>
+      <div class="list">
+        ${p.note ? `<div class="row info"><span class="k">메모</span><span class="v">${esc(p.note)}</span></div>` : ''}
+        ${p.address ? `<div class="row info"><span class="k">주소</span><span class="v">${esc(p.address)}</span></div>` : ''}
+        <div class="row info"><span class="k">좌표</span><span class="v">${(+p.lat).toFixed(5)}, ${(+p.lon).toFixed(5)}</span></div>
+      </div>
+      <p class="section-foot">구글 테이크아웃에서 가져온 장소예요.${p.found === 'name' ? ' 위치는 장소 이름으로 찾은 것이라 실제와 다를 수 있어요.' : ''}</p>`,
+    onMount: () => {
+      $('#sv-nav').onclick = () => openNav(p, p.name);
+      const add = $('#sv-add');
+      if (add) add.onclick = () => {
+        const base = ui.origin !== 'gps' ? findItem(ui.origin) : null;
+        const time = base && base.time ? `${pad((parseInt(base.time, 10) + 1) % 24)}:${base.time.slice(3, 5)}` : '';
+        editItem(null, { time, title: p.name, ...(base ? { date: base.date } : {}), place: { name: p.name, address: p.address || '', lat: p.lat, lon: p.lon } });
+      };
+    },
+  });
 }
 
 /* ---------- 장소 카드 ---------- */
@@ -2064,7 +2229,7 @@ function ensureMap() {
     maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
   map.attributionControl.setPrefix(false);
-  layers = { route: L.layerGroup().addTo(map), plan: L.layerGroup().addTo(map), res: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
+  layers = { saved: L.layerGroup().addTo(map), route: L.layerGroup().addTo(map), plan: L.layerGroup().addTo(map), res: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
   $('#map-me').innerHTML = icon('location');
   $('#map-reset').innerHTML = `${icon('arrow.counterclockwise')}<span>초기화</span>`;
   map.on('moveend', syncReset);
@@ -2229,6 +2394,15 @@ function renderMap() {
   });
   if (ui.gps) L.marker([ui.gps.lat, ui.gps.lon], { icon: pinIcon('', '', 'me', 18), interactive: false }).addTo(layers.me);
   if (!mapBounds.length) mapBounds = flightBounds;   // 항공편만 있는 날
+  // 구글에서 가져온 저장 장소: 지금 보는 동선·추천 근처만 작은 별로 (화면 맞춤에는 넣지 않는다)
+  const ref = mapBounds.length ? mapBounds : ui.gps ? [[ui.gps.lat, ui.gps.lon]] : [];
+  if (ref.length && SAVED.all().length) {
+    const bb = L.latLngBounds(ref), c = bb.getCenter(), r = Math.max(10000, distM({ lat: c.lat, lon: c.lng }, { lat: bb.getNorth(), lon: bb.getEast() }) * 1.6);
+    SAVED.all().filter((p) => distM({ lat: c.lat, lon: c.lng }, p) <= r).slice(0, 400).forEach((p) => {
+      L.marker([p.lat, p.lon], { icon: pinIcon(icon('star.fill'), `--c:${SAVED_C}`, 'saved', 22), title: `★ ${p.name}`, zIndexOffset: 100, keyboard: false })
+        .on('click', () => openSaved(p)).addTo(layers.saved);
+    });
+  }
   if (stopMarkers[ui.mapSel]) selectStop(ui.mapSel, { pan: false, scroll: 'instant' });
   map.invalidateSize({ pan: false });   // 탭이 막 보이게 된 경우: 크기를 먼저 맞춰야 화면 맞춤이 정확하다
   // 보던 날·같은 장소들이면 화면을 그대로 두고(다른 탭에 다녀와도, 일정을 고쳐도), 바뀌었을 때만 새로 맞춘다.
@@ -2375,10 +2549,23 @@ function pasteSheet() {
         try { ta.value = await navigator.clipboard.readText(); sync(); }
         catch { toast('입력란을 길게 눌러 붙여넣어 주세요', 'err'); ta.focus(); }
       };
-      $('#p-go').onclick = () => {
+      $('#p-go').onclick = async () => {
         const u = parseFlightUpdate(ta.value);
         if (u) { applyFlightUpdate(u); return; }
-        try { previewImport(parseImport(ta.value)); } catch (e) { toast(e.message, 'err'); }
+        let trips;
+        try { trips = parseImport(ta.value); } catch (e) { toast(e.message, 'err'); return; }
+        // 일정 업데이트 요청에 대한 답(update: 여행 id)이면 그 여행과 비교
+        const target = trips.length === 1 && trips[0].update ? state.trips.find((x) => x.id === trips[0].update) : null;
+        if (target) { updatePreview(target, trips[0]); return; }
+        // 보고 있는 여행과 날짜가 겹치면: 이 여행에 반영할지 새 여행으로 만들지 묻는다
+        const cur = ui.view === 'trip' ? trip() : null, p = trips[0];
+        if (cur && trips.length === 1 && !(p.end < cur.start || p.start > cur.end)) {
+          const a = await actionSheet({ title: '어떻게 가져올까요?', message: `‘${cur.name}’과 날짜가 겹치는 일정이에요.`,
+            actions: [{ label: `‘${cur.name}’에 반영 (바뀐 곳만)`, k: 'upd' }, { label: '새 여행으로 추가', k: 'new' }] });
+          if (!a) return;
+          if (a.k === 'upd') { updatePreview(cur, p); return; }
+        }
+        previewImport(trips);
       };
     },
   });
@@ -2416,7 +2603,7 @@ function previewImport(trips) {
             if (msg) msg.textContent = `장소 위치 확인 중… ${i}/${n}`;
           });
           missed += items.filter((x) => x._missed).length;
-          const nt = { id: uid(), name: t.name, start: t.start, end: t.end, items: items.map(({ _missed, ...x }) => ({ id: uid(), ...x })) };
+          const nt = { id: uid(), name: t.name, start: t.start, end: t.end, items: items.map(({ _missed, ref, ...x }) => ({ id: uid(), ...x })) };
           state.trips.push(nt); lastId = nt.id;
         }
         save(); closeSheet();
@@ -2426,6 +2613,176 @@ function previewImport(trips) {
       };
     },
   });
+}
+
+/* ---------- 일정 업데이트 ----------
+   바뀐 내용을 Claude 에게 보내 전체 일정을 다시 받고(일정마다 id 를 붙여 보낸다), 붙여넣으면 지금 일정과 비교해
+   바뀐 일정 · 새 일정 · 빠지는 일정을 골라 반영한다. 반영 뒤에는 일정 탭에서 한 번 되돌릴 수 있다. */
+let updDraft = { tripId: '', what: '', text: '' };
+function updateSheet(t = trip()) {
+  if (!t) return;
+  if (updDraft.tripId !== t.id) updDraft = { tripId: t.id, what: '', text: '' };
+  openSheet({
+    title: '일정 업데이트',
+    left: cancelBtn(),
+    right: `<button class="nav-btn strong" id="u-go" ${updDraft.text.trim() ? '' : 'disabled'}>다음</button>`,
+    large: true,
+    body: `
+      <p class="sheet-intro">${icon('refresh')}<span>일정이 바뀌었나요? 바뀐 내용을 적어 Claude에게 보내면 전체 일정을 고쳐 줘요. 답변을 붙여넣으면 달라진 곳만 보여 주고, 골라서 반영할 수 있어요.</span></p>
+      <div class="section-head">1. 무엇이 바뀌었나요?</div>
+      <div class="list"><div class="row field"><textarea id="u-what" rows="3" maxlength="600" placeholder="예: 둘째 날 비 소식이 있어 실내 위주로 바꿔 줘 · 귀국편이 KE704 19:40 출발로 바뀌었어 · 셋째 날 오후 일정은 빼 줘" aria-label="바뀐 내용">${esc(updDraft.what)}</textarea></div></div>
+      <div class="pad"><button class="btn filled wide" id="u-open">${icon('sparkles')}Claude에게 보내기</button></div>
+      <div class="list"><button class="row tint" id="u-copy">${icon('doc.on.doc', 'lead')}요청만 복사</button></div>
+      <p class="section-foot">지금 일정 ${t.items.length}개를 일정 번호와 함께 보내요. Claude 답변 마지막의 코드 블록(또는 답변 전체)을 복사해 아래에 붙여넣으세요.</p>
+      <div class="section-head">2. Claude 답변 붙여넣기</div>
+      <div class="list">
+        <button class="row tint" id="u-clip">${icon('doc.on.clipboard', 'lead')}클립보드에서 붙여넣기</button>
+        <div class="row field"><textarea id="u-text" rows="6" placeholder="Claude 답변의 JSON 코드 블록이나 답변 전체" aria-label="Claude 답변">${esc(updDraft.text)}</textarea></div>
+      </div>
+      <div class="section-head">날짜만 바뀌었나요?</div>
+      <div class="list"><button class="row tint" id="u-dates">${icon('calendar', 'lead')}<span class="c"><span>여행 날짜 옮기기</span><small>날짜를 바꾸면 모든 일정이 함께 옮겨져요</small></span>${icon('chevron.right', 'chev')}</button></div>`,
+    onMount: () => {
+      const what = $('#u-what'), ta = $('#u-text');
+      what.addEventListener('input', () => { updDraft.what = what.value; });
+      const sync = () => { updDraft.text = ta.value; $('#u-go').disabled = !ta.value.trim(); };
+      ta.addEventListener('input', sync);
+      $('#u-open').onclick = () => {
+        const p = UPD.prompt(t, what.value), url = 'https://claude.ai/new?q=' + encodeURIComponent(p);
+        if (url.length <= 8000) { window.open(url, '_blank', 'noopener'); return; }
+        // 일정이 길어 주소에 다 못 담으면: 요청을 복사해 두고 새 대화를 연다
+        copyText(p, '요청을 복사했어요. Claude 입력란에 붙여넣으세요');
+        window.open('https://claude.ai/new', '_blank', 'noopener');
+      };
+      $('#u-copy').onclick = () => copyText(UPD.prompt(t, what.value), '요청을 복사했어요');
+      $('#u-clip').onclick = async () => {
+        try { ta.value = await navigator.clipboard.readText(); sync(); }
+        catch { toast('입력란을 길게 눌러 붙여넣어 주세요', 'err'); ta.focus(); }
+      };
+      $('#u-dates').onclick = () => editTrip(t);
+      $('#u-go').onclick = () => {
+        let u;
+        try { [u] = parseImport(ta.value); } catch (e) { toast(e.message, 'err'); return; }
+        updatePreview(t, u);
+      };
+    },
+  });
+}
+const flKey = { 'f.no': '편명', 'f.from': '출발 공항', 'f.to': '도착 공항', 'f.arr': '도착 시각', 'f.arrDate': '도착 날짜' };
+function changeText(c) {
+  const v = (k, x) => (!x ? '없음' : k === 'date' || k === 'f.arrDate' ? fmtDate(x) : k === 'f.from' || k === 'f.to' ? apName(x) : x);
+  if (c.k === 'time') return `시간 ${c.a || '미정'} → ${c.b || '미정'}`;
+  const label = { date: '날짜', title: '이름', place: '장소' }[c.k] || flKey[c.k] || c.k;
+  return `${label} ${v(c.k, c.a)} → ${v(c.k, c.b)}`;
+}
+function updatePreview(t, u) {
+  const d = UPD.diff(t, u);
+  const sel = { trip: !!d.trip.start, c: d.changed.map(() => true), a: d.added.map(() => true), r: d.removed.map(() => !d.partial) };
+  const when = (x) => [fmtDate(x.date), x.time || '시간 미정'].join(' · ');
+  const ck = (on, key, i, label) => `<button class="ck" data-k="${key}" data-i="${i}" role="checkbox" aria-checked="${on}" aria-label="${esc(label)}">${icon(on ? 'checkmark.circle.fill' : 'circle')}</button>`;
+  const render = () => {
+    const box = $('#up-body');
+    if (!box) return;
+    const n = (sel.trip ? 1 : 0) + [...sel.c, ...sel.a, ...sel.r].filter(Boolean).length;
+    const total = (d.trip.start ? 1 : 0) + d.changed.length + d.added.length + d.removed.length;
+    let html = '';
+    if (!total) {
+      html = `<div class="scan-empty">${icon('checkmark.circle')}<span>바뀐 곳이 없어요. 답변의 일정이 지금 일정과 같아요.</span></div>`;
+    } else {
+      html += `<p class="hint up-sum">${[d.trip.start ? '여행 기간' : '', d.changed.length ? `바뀐 일정 ${d.changed.length}` : '', d.added.length ? `새 일정 ${d.added.length}` : '', d.removed.length ? `빠지는 일정 ${d.removed.length}` : '', d.same.length ? `그대로 ${d.same.length}` : ''].filter(Boolean).join(' · ')}</p>`;
+      if (d.trip.start) {
+        html += `<div class="section-head">여행 기간</div><div class="list"><div class="row scan-f${sel.trip ? ' on' : ''}">${ck(sel.trip, 'trip', 0, '여행 기간 바꾸기')}
+          <span class="c"><span class="t">${esc(fmtRange(t))} → ${esc(fmtRange(d.trip))}</span><small>일정 날짜는 아래 바뀐 일정대로 옮겨져요</small></span></div></div>`;
+      }
+      const sec = (title, list, key, row) => (list.length ? `<div class="section-head">${title}</div><div class="list">${list.map((x, i) => row(x, i)).join('')}</div>` : '');
+      html += sec('바뀐 일정', d.changed, 'c', (e, i) => `<div class="row scan-f${sel.c[i] ? ' on' : ''}">${ck(sel.c[i], 'c', i, `${e.o.title} 바꾸기`)}
+        <span class="c"><span class="t">${esc(e.n.title || e.o.title)}</span>${e.c
+          // 이름과 장소가 같은 값으로 바뀌면 한 줄만
+          .filter((c) => !(c.k === 'title' && e.c.some((x) => x.k === 'place' && UPD.norm(x.b) === UPD.norm(c.b) && UPD.norm(x.a) === UPD.norm(c.a))))
+          .map((c) => `<small class="chg">${esc(changeText(c))}</small>`).join('')}</span></div>`);
+      html += sec('새 일정', d.added, 'a', (x, i) => `<div class="row scan-f${sel.a[i] ? ' on' : ''}">${ck(sel.a[i], 'a', i, `${x.title} 추가`)}
+        <span class="c"><span class="t">${x.flight ? icon('airplane', 'fl') : ''}${esc(x.title)}</span><small>${esc(when(x))}${x.q && !x.flight ? ` · ${esc(x.q.name)}` : ''}</small></span></div>`);
+      html += sec('빠지는 일정', d.removed, 'r', (o, i) => {
+        const tk = TK.forItem(o.id).length;
+        return `<div class="row scan-f${sel.r[i] ? ' on' : ''}">${ck(sel.r[i], 'r', i, `${o.title} 지우기`)}
+        <span class="c"><span class="t">${esc(o.title)}</span><small>${esc(when(o))}</small><small class="warn">${icon('trash')}일정에서 지워요${tk ? ` · 연결한 티켓 ${tk}장은 여행에 남아요` : ''}</small></span></div>`;
+      });
+    }
+    html += `<p class="section-foot">${d.partial && d.removed.length ? '답변에 없는 일정이 많아서, 지울 일정은 직접 골라 주세요. ' : ''}완료 표시·메모·연결한 티켓은 그대로 남아요. 반영한 뒤 일정 탭에서 되돌릴 수 있어요.</p>`;
+    box.innerHTML = html;
+    const go = $('#up-go');
+    go.disabled = !n; go.textContent = n ? `${n}개 반영` : '반영';
+  };
+  openSheet({
+    title: '바뀐 일정 확인',
+    left: '<button class="nav-btn" id="up-back">뒤로</button>',
+    right: '<button class="nav-btn strong" id="up-go" disabled>반영</button>',
+    large: true,
+    body: `<div id="up-prog" hidden><div class="progress"><div id="up-bar"></div></div><p class="hint" id="up-msg" style="margin-top:0"></p></div><div id="up-body"></div>`,
+    onMount: () => {
+      render();
+      $('#up-back').onclick = () => updateSheet(t);
+      $('#up-body').addEventListener('click', (e) => {
+        const b = e.target.closest('.ck');
+        if (!b) return;
+        if (b.dataset.k === 'trip') sel.trip = !sel.trip; else sel[b.dataset.k][+b.dataset.i] = !sel[b.dataset.k][+b.dataset.i];
+        haptic(); render();
+      });
+      $('#up-go').onclick = async () => {
+        $('#up-go').disabled = true; $('#up-back').disabled = true;
+        $('#up-prog').hidden = false;
+        await applyUpdate(t, d, sel, (i, n) => {
+          const bar = $('#up-bar'), msg = $('#up-msg');
+          if (bar) bar.style.width = `${Math.round((i / n) * 100)}%`;
+          if (msg) msg.textContent = `새 장소 위치 확인 중… ${i}/${n}`;
+        });
+      };
+    },
+  });
+}
+async function applyUpdate(t, d, sel, onProgress) {
+  const snap = { tripId: t.id, start: t.start, end: t.end, items: JSON.parse(JSON.stringify(t.items)), links: [] };
+  // 새 장소 위치 찾기: 장소가 바뀐 일정 + 새 일정
+  const moved = d.changed.filter((e, i) => sel.c[i] && e.c.some((c) => c.k === 'place') && e.n.q && !e.n.q.exact);
+  const fresh = d.added.filter((x, i) => sel.a[i]);
+  const resolved = await resolvePlaces([...moved.map((e) => e.n), ...fresh], onProgress);
+  let missed = resolved.filter((x) => x._missed).length;
+  if (sel.trip && d.trip.start) Object.assign(t, { start: d.trip.start, end: d.trip.end });
+  d.changed.forEach((e, i) => {
+    if (!sel.c[i]) return;
+    const k = moved.indexOf(e), r = k >= 0 ? resolved[k] : null;
+    UPD.applyPair(e.o, e.n, r && r.place);
+    if (r && !r.place) { e.o.place = null; e.o.memo = [`📍 ${e.n.q.name}`, e.o.memo].filter(Boolean).join('\n'); }
+  });
+  resolved.slice(moved.length).forEach(({ _missed, ref, ...x }) => t.items.push({ id: uid(), done: false, ...x }));
+  const gone = new Set(d.removed.filter((o, i) => sel.r[i]).map((o) => o.id));
+  for (const id of gone) {
+    TK.forItem(id).forEach((m) => snap.links.push({ id: m.id, itemId: id }));
+    TK.unlinkItem(id).catch(() => {});
+  }
+  t.items = t.items.filter((x) => !gone.has(x.id));
+  // 일정 날짜가 여행 기간을 벗어나면 기간을 넓힌다 (기간을 따로 고르지 않았을 때)
+  const dates = t.items.map((x) => x.date).sort();
+  if (dates.length && !(sel.trip && d.trip.start)) {
+    if (dates[0] < t.start && dates[0] >= addDays(t.start, -7)) t.start = dates[0];
+    if (dates[dates.length - 1] > t.end && dates[dates.length - 1] <= addDays(t.end, 7)) t.end = dates[dates.length - 1];
+  }
+  ui.updUndo = snap; ui.routeUndo = null; ui.mapSel = null;
+  if (ui.day && ui.day !== 'other' && !tripDays(t).includes(ui.day)) ui.day = null;
+  save(); closeSheet(); updDraft = { tripId: t.id, what: '', text: '' };
+  if (ui.view === 'trip' && state.cur === t.id) { if (ui.tab !== 'plan') switchTab('plan'); else renderPlan(); renderNav(); } else openTrip(t.id, { animate: false });
+  const nc = d.changed.filter((e, i) => sel.c[i]).length, na = fresh.length, nr = gone.size;
+  toast([`일정을 업데이트했어요`, [nc ? `바뀜 ${nc}` : '', na ? `추가 ${na}` : '', nr ? `삭제 ${nr}` : ''].filter(Boolean).join(' · ')].filter(Boolean).join(' · '));
+  if (missed) setTimeout(() => toast(`위치를 못 찾은 장소 ${missed}곳은 편집에서 지정해 주세요`, 'err'), 1800);
+}
+function undoUpdate() {
+  const u = ui.updUndo, t = trip();
+  if (!u || !t || u.tripId !== t.id) return;
+  Object.assign(t, { start: u.start, end: u.end, items: u.items });
+  u.links.forEach((l) => TK.update(l.id, { itemId: l.itemId }).catch(() => {}));
+  ui.updUndo = null; ui.mapSel = null;
+  if (ui.day && ui.day !== 'other' && !tripDays(t).includes(ui.day)) ui.day = null;
+  save(); renderPlan();
+  toast('업데이트 전 일정으로 되돌렸어요');
 }
 
 /* ---------- 티켓 (QR 이미지 · PDF) ---------- */
@@ -2702,10 +3059,11 @@ function about() {
       <div class="list">
         ${row('square.stack', '#5856D6', '내 여행', '첫 화면에 등록한 여행이 모두 모여요. 여행 중인 여행은 오늘 다음 일정과 비행을, 다가오는 여행은 D-day를 보여 줘요. 카드를 누르면 들어가고, 길게 누르면 편집·공유·삭제할 수 있어요. 여행 안에서는 왼쪽 위 ‹ 버튼으로 돌아와요.')}
         ${row('calendar', '#007AFF', '일정', '여행을 만들고 날짜별로 일정과 장소를 추가하세요. 일정을 누르면 길찾기·주변 추천·지도로 바로 이어져요.')}
-        ${row('fork.knife', '#FF9500', '주변 추천', '현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게를 찾아요. 일정 시간대에 맞는 카테고리를 먼저 골라 줘요.')}
+        ${row('fork.knife', '#FF9500', '주변 추천', '현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게를 찾아요. 일정 시간대에 맞는 카테고리를 먼저 골라 줘요. 구글 지도에 저장한 장소를 가져오면(첫 화면 ⋯ → 구글 지도 저장 장소) 근처의 저장한 곳을 맨 위와 지도에 ★로 함께 보여 줘요.')}
         ${row('map', '#34C759', '지도 · 번호', '일정 목록의 번호가 곧 방문 순서예요. 지도의 핀 번호, 아래 카드 번호와 같아요. 카드를 넘기거나 핀을 누르면 지도가 그 장소와 다음 장소까지 부드럽게 확대해 따라가고, 다음 장소까지 거리·도보 시간을 보여 줘요. 지도를 움직이면 위에 ‘초기화’ 버튼이 나타나요. 누르면 하루 동선 전체와 첫 장소로 돌아가요. 날짜 메뉴에서 ‘전체 일정’을 고르면 모든 날을 색으로 나눠 보여 줘요.')}
         ${row('route', '#0062CE', '동선 추천', '가고 싶은 장소만 넣어 두면 이동 거리가 가장 짧은 순서를 찾아 일정 순서를 맞춰 줘요. 시간을 정한 일정은 그대로 두고, 바꾼 뒤에도 되돌릴 수 있어요. 거리는 직선 기준이에요.')}
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
+        ${row('refresh', '#0071A4', '일정 업데이트', '일정이 바뀌면 여행 안 ⋯ → 일정 업데이트에 바뀐 내용을 적어 Claude에게 보내고, 답변을 붙여넣으세요. 바뀐 곳·새 일정·빠지는 일정을 비교해 보여 주고, 고른 것만 반영해요. 날짜만 밀렸다면 여행 정보 편집에서 시작일을 바꾸면 일정도 함께 옮겨져요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
         ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 티켓 탭에서는 날짜별·시간순으로 모아 보여 주고, 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>

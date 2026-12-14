@@ -916,3 +916,26 @@ body.viewer-open { overflow: hidden; }
 .scan-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 16px 16px; padding: 12px 14px; border-radius: var(--r); background: var(--tint-soft); color: var(--label); font-size: var(--t-sub); line-height: 1.4; }
 .scan-note .i { flex: none; width: 20px; height: 20px; color: var(--tint); }
 @media (prefers-color-scheme: dark) { .scan-f .c small.warn { color: #FFB340; } }
+
+/* ---------- 일정 업데이트 ---------- */
+.row.kv > .c { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row.kv > .c small { font-size: var(--t-foot); }
+.up-sum { margin: 4px 32px 18px; }
+.scan-f .c small.chg { color: var(--tint); font-size: var(--t-foot); }
+.scan-f .c .t .fl { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; color: var(--tint); }
+
+/* ---------- 구글 지도 저장 장소 ---------- */
+.sv-status { display: flex; align-items: center; gap: 10px; margin: 0 20px 10px; font-size: var(--t-sub); color: var(--label-2); }
+.sv-done { display: flex; align-items: center; gap: 8px; margin: 0 20px 4px; font-size: var(--t-sub); color: var(--label); }
+.sv-done .i { width: 20px; height: 20px; color: var(--green, #34C759); flex: none; }
+.sv-steps .row { gap: 12px; }
+.sv-no { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--fill-3); color: var(--label); font-size: var(--t-foot); font-weight: 700; }
+.sv-steps a.row .sv-no { background: var(--tint-soft); color: var(--tint); }
+.sv-steps .row .c { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.sv-h { display: inline-flex; align-items: center; gap: 4px; }
+.sv-h .i { width: 14px; height: 14px; color: #FF9F0A; }
+.badge.saved { background: rgba(255, 159, 10, .16); color: #A04C00; }
+@media (prefers-color-scheme: dark) { .badge.saved { color: #FFB340; } }
+.btn.tinted.destructive { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red-text); }
+.pin.saved { border-width: 2px; }
+.pin.saved .i { width: 12px; height: 12px; }

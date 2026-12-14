@@ -342,6 +342,7 @@ $('#import-file').addEventListener('change', async (e) => {
       if (i >= 0) state.trips[i] = t; else { state.trips.push(t); added++; }
     });
     if (!state.cur && valid[0]) state.cur = valid[0].id;
+    if (Array.isArray(data.saved) && data.saved.length) SAVED.merge(data.saved);   // 구글 저장 장소
     let tk = 0;
     if (Array.isArray(data.tickets)) {
       try { tk = await TK.importAll(data.tickets, new Set(valid.map((t) => t.id))); } catch { /* 일정만 복원 */ }
@@ -413,7 +414,7 @@ let searchSeq = 0;
 async function runSearch({ fresh = false } = {}) {
   const seq = ++searchSeq;
   renderHint();
-  ui.status = 'loading'; ui.slow = false; ui.via = ''; renderResults();
+  ui.status = 'loading'; ui.slow = false; ui.via = ''; ui.savedAll = false; renderResults();
   let pt;
   try {
     if (ui.origin === 'gps') pt = await getGPS();
@@ -535,13 +536,15 @@ function normalizeTrip(t) {
     const lat = num(p && typeof p === 'object' ? p.lat : x.lat), lon = num(p && typeof p === 'object' ? p.lon : (x.lon ?? x.lng));
     const time = String(x.time || x.dep || '').trim().replace(/^(\d):/, '0$1:');
     const fl = normFlight(x.flight);
+    // 일정 업데이트용: 답변에 남아 있는 지금 일정의 id
+    const ref = typeof x.id === 'string' || typeof x.id === 'number' ? String(x.id).slice(0, 40) : '';
     if (fl) {
       // 항공편: 장소는 출발 공항(인천은 터미널) 좌표를 그대로 쓰고 검색하지 않는다
       const pl = flightPlace(fl);
       return {
         date: isDate(x.date) ? x.date : '', time: /^\d{2}:\d{2}$/.test(time) ? time : '',
         title: flightTitle(fl), memo: String(x.memo || x.note || '').slice(0, 1000), done: !!x.done,
-        flight: fl, q: pl ? { ...pl, exact: true } : null,
+        flight: fl, q: pl ? { ...pl, exact: true } : null, ref,
       };
     }
     return {
@@ -549,7 +552,7 @@ function normalizeTrip(t) {
       time: /^\d{2}:\d{2}$/.test(time) ? time : '',
       title: String(x.title || x.name || placeName || '').slice(0, 80),
       memo: String(x.memo || x.note || x.notes || '').slice(0, 1000),
-      done: !!x.done,
+      done: !!x.done, ref,
       q: placeName ? { name: String(placeName).slice(0, 80), address,
         lat: lat != null && Math.abs(lat) <= 90 && lat !== 0 ? lat : null,
         lon: lon != null && Math.abs(lon) <= 180 && lon !== 0 ? lon : null } : null,
@@ -561,7 +564,7 @@ function normalizeTrip(t) {
   let end = isDate(t.end) ? t.end : dates[dates.length - 1] || start;
   if (end < start) [start, end] = [end, start];
   items.forEach((x) => { if (!x.date) x.date = start; });
-  return { name: String(t.name || t.title || '새 여행').slice(0, 40), start, end, items };
+  return { name: String(t.name || t.title || '새 여행').slice(0, 40), start, end, items, update: typeof t.update === 'string' ? t.update : '' };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
