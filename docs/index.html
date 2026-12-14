@@ -17,7 +17,7 @@
 <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header class="navbar" id="navbar">
@@ -35,10 +35,12 @@
   <section id="tab-map" class="tab" aria-label="지도">
     <div id="map"></div>
     <div class="map-top">
-      <button id="map-day" class="glass capsule-btn" aria-haspopup="menu"></button>
+      <div class="map-left">
+        <button id="map-day" class="glass capsule-btn" aria-haspopup="menu"></button>
+        <button id="map-reset" class="glass capsule-btn map-reset" aria-label="지도 초기화: 하루 동선 전체와 첫 장소로" aria-hidden="true" tabindex="-1"></button>
+      </div>
       <div class="glass ctl">
         <button id="map-me" aria-label="내 위치"></button>
-        <button id="map-fit" aria-label="전체 보기"></button>
       </div>
     </div>
     <div class="route-panel" id="route-panel" hidden></div>
@@ -68,10 +70,10 @@
 <input type="file" id="flight-file" accept="image/*,application/pdf,.pdf" hidden>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="core.js?v=9"></script>
-<script src="flights.js?v=9"></script>
-<script src="tickets.js?v=9"></script>
-<script src="scan.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="core.js?v=10"></script>
+<script src="flights.js?v=10"></script>
+<script src="tickets.js?v=10"></script>
+<script src="scan.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

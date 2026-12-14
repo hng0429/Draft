@@ -756,6 +756,20 @@ body.viewer-open { overflow: hidden; }
 .capsule-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .capsule-btn .i { width: 18px; height: 18px; color: var(--tint); }
 .capsule-btn .sm { width: 13px; height: 13px; stroke-width: 2.6; color: var(--label-2); }
+/* 지도 왼쪽 위: 날짜 + (지도를 움직였을 때만) 초기화. 자리는 늘 잡아 둬서 나타나도 날짜 버튼이 밀리지 않는다 */
+.map-left { display: flex; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.map-top > .map-left { pointer-events: none; }   /* 버튼 사이 빈 곳은 지도로 */
+.map-left #map-day { min-width: 0; flex: 0 1 auto; pointer-events: auto; }
+.map-reset { flex: none; padding: 0 14px 0 12px; gap: 5px; color: var(--tint);
+  opacity: 0; transform: scale(.88); visibility: hidden; pointer-events: none;
+  transition: opacity .18s ease, transform .3s cubic-bezier(.3, 1.3, .5, 1), visibility 0s linear .3s; }
+.map-reset.on { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity .18s ease, transform .3s cubic-bezier(.3, 1.3, .5, 1), visibility 0s; }
+.map-reset.on:active { transform: scale(.95); }
+.map-reset .i { stroke-width: 2.2; }
+@media (max-width: 359px) {   /* 아주 좁은 화면: 날짜가 잘리지 않게 초기화는 아이콘만 (이름은 aria-label) */
+  .map-reset { width: 44px; padding: 0; justify-content: center; }
+  .map-reset span { display: none; }
+}
 .ctl { display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; }
 .ctl button { position: relative; width: 44px; height: 46px; display: grid; place-items: center; color: var(--tint); }
 .ctl button + button::before { content: ""; position: absolute; top: 0; left: 10px; right: 10px; height: .5px; background: var(--sep); }
@@ -829,6 +843,7 @@ body.viewer-open { overflow: hidden; }
   .menu { transform: none; transition: opacity .2s ease; }
   .hud { transform: translate(-50%, 0); opacity: 0; transition: opacity .2s ease; }
   .hud.show { opacity: 1; }
+  .map-reset, .map-reset.on { transform: none; }
   .viewer { transform: none; }
   .tcard:active, .tcard.hold { transform: none; }
 }

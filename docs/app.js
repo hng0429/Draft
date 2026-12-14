@@ -82,6 +82,7 @@ const P = {
   'mappin.fill': '<path d="M12 21.5s-7-6.3-7-11.5a7 7 0 0 1 14 0c0 5.2-7 11.5-7 11.5z" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="2.5" fill="#fff" stroke="none"/>',
   airplane: '<path d="M21 4.5c-.8-.8-2.2-.7-3 .1L14.5 8 6 5.5 4 7.5l7 4-3.5 3.5-3-.5-1.5 1.5 3.5 2 2 3.5 1.5-1.5-.5-3L13 13l4 7 2-2-2.5-8.5 3.4-3.5c.8-.8.9-2.2.1-3z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  'arrow.counterclockwise': '<path d="M4.5 12a7.5 7.5 0 1 0 7.5-7.5 7.8 7.8 0 0 0-5.4 2.2L4.5 8.8"/><path d="M4.5 4.5v4.3h4.3"/>',
   refresh: '<path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L19.5 9M19.5 4v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4.5 15M4.5 20v-5h5"/>',
   scope: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
@@ -2033,6 +2034,8 @@ let map, layers, mapBounds = [], flightBounds = [], stopMarkers = {}, rpGuard = 
 // mapKey: 지금 지도가 맞춰 보여 주는 대상(여행·날짜·장소 위치). 같으면 다시 그려도 보던 화면을 그대로 둔다.
 // mapEnter: 다른 탭에서 막 들어왔는지 (그땐 움직이는 대신 바로 보여 준다)
 let mapKey = '', mapEnter = true;
+// 처음 화면: 하루 동선 전체(homeView) + 첫 장소 카드(homeSel). 여기서 벗어나면 ‘초기화’ 버튼이 나타난다
+let homeView = null, homeSel = null;
 function ensureMap() {
   if (map) return;
   // zoomSnap 0: 손가락으로 벌린 만큼 그대로 멈추고(정수 배율로 튕기지 않음), 화면 맞춤도 딱 맞는 배율을 쓴다
@@ -2043,7 +2046,8 @@ function ensureMap() {
   map.attributionControl.setPrefix(false);
   layers = { route: L.layerGroup().addTo(map), plan: L.layerGroup().addTo(map), res: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
   $('#map-me').innerHTML = icon('location');
-  $('#map-fit').innerHTML = icon('scope');
+  $('#map-reset').innerHTML = `${icon('arrow.counterclockwise')}<span>초기화</span>`;
+  map.on('moveend', syncReset);
 }
 const pinIcon = (html, style = '', cls = '', size = 30) => L.divIcon({
   html: `<div class="pin ${cls}" style="${style}">${html}</div>`, className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
@@ -2082,7 +2086,27 @@ function overview() {
   if (ui.gps) return { center: L.latLng(ui.gps.lat, ui.gps.lon), zoom: 15 };
   return null;
 }
-function fitMap(instant = false) { const v = overview(); if (v) glide(v, instant); }
+function fitMap(instant = false) { homeView = overview(); if (homeView) glide(homeView, instant); }
+// 지도를 처음 화면으로: 하루 동선 전체 + 첫 장소 카드
+function resetMap() {
+  if (!map) return;
+  haptic();
+  if (homeSel && stopMarkers[homeSel]) selectStop(homeSel, { pan: false });
+  const b = $('#map-reset');
+  if (document.activeElement === b) $('#map-day').focus();
+  b.classList.remove('on'); b.setAttribute('aria-hidden', 'true'); b.tabIndex = -1;
+  fitMap();   // 다 옮겨 가면 moveend → syncReset 이 다시 확인
+}
+function syncReset() {
+  const b = $('#map-reset');
+  if (!b || !map) return;
+  let off = !!homeView && Math.abs(map.getZoom() - homeView.zoom) > 0.1;
+  if (homeView && !off) { const z = map.getZoom(); off = map.project(map.getCenter(), z).distanceTo(map.project(homeView.center, z)) > 24; }
+  if (homeSel && stopMarkers[homeSel] && ui.mapSel !== homeSel) off = true;
+  b.classList.toggle('on', off);
+  b.setAttribute('aria-hidden', String(!off));
+  b.tabIndex = off ? 0 : -1;
+}
 // 고른 곳을 따라가며 확대: 이 장소와 카드에 적힌 다음 장소까지를 함께 보여 준다
 function stopView(cur) {
   const s = cur.s, here = [s.pt.lat, s.pt.lon];
@@ -2147,7 +2171,7 @@ function renderMap() {
   setTimeout(() => map.invalidateSize(), 60);
   Object.values(layers).forEach((l) => l.clearLayers());
   const t = trip();
-  mapBounds = []; flightBounds = []; stopMarkers = {};
+  mapBounds = []; flightBounds = []; stopMarkers = {}; homeSel = null;
   const dayBtn = $('#map-day'), P = $('#route-panel');
   P.hidden = true; P.innerHTML = '';
   if (t && ui.mapAll) {
@@ -2173,7 +2197,8 @@ function renderMap() {
       </div>
       ${stops.length ? `<div class="rp-cards" id="rp-cards"><span class="rp-sp"></span>${stops.map((s, k) => stopCard(s, stops[k + 1], color)).join('')}<span class="rp-sp"></span></div>` : ''}`;
     P.hidden = false;
-    if (stops.length && !stopMarkers[ui.mapSel]) ui.mapSel = stopId(stops.find((s) => s.n) || stops[0]);
+    homeSel = stops.length ? stopId(stops.find((s) => s.n) || stops[0]) : null;
+    if (stops.length && !stopMarkers[ui.mapSel]) ui.mapSel = homeSel;
   } else dayBtn.hidden = true;
   $('#tab-map').style.setProperty('--rp-h', P.hidden ? '0px' : `${P.offsetHeight + 8}px`);
   const c = CATS[ui.cat] || CATS.food;
@@ -2190,12 +2215,14 @@ function renderMap() {
   // 지도를 보는 중에 바뀌면(날짜 바꾸기·동선 추천) 그 자리에서 부드럽게 옮겨 간다.
   const enter = mapEnter, key = JSON.stringify([t ? t.id : '', ui.mapAll ? '*' : ui.day, mapBounds, flightBounds]);
   mapEnter = false;
+  if (key !== mapKey || !homeView) homeView = overview();
   if (ui.focus) {
     const f = ui.focus, cur = stopMarkers[ui.mapSel];
     ui.focus = null;
     glide(cur && cur.s.pt.lat === f.lat && cur.s.pt.lon === f.lon ? stopView(cur) : frame([[f.lat, f.lon]], { max: 17 }), enter);
-  } else if (key !== mapKey) fitMap(enter || !mapKey);
+  } else if (key !== mapKey && homeView) glide(homeView, enter || !mapKey);
   mapKey = key;
+  syncReset();
 }
 // 동선 한 곳 고르기: 핀 강조 + 카드 강조 (+ 카드 줄 스크롤 · 지도 이동)
 function selectStop(id, { pan = true, scroll = true } = {}) {
@@ -2207,6 +2234,7 @@ function selectStop(id, { pan = true, scroll = true } = {}) {
   cur.m.setIcon(pinIcon(cur.label, cur.style, 'sel')).setZIndexOffset(3000);
   if (pan) glide(stopView(cur));
   $$('#route-panel .rc').forEach((c) => { const on = c.dataset.stop === id; c.classList.toggle('sel', on); c.setAttribute('aria-current', String(on)); });
+  syncReset();
   const card = $(`#route-panel .rc[data-stop="${CSS.escape(id)}"]`);
   if (card && scroll) {
     rpGuard = Date.now();
@@ -2261,7 +2289,7 @@ $('#map-me').addEventListener('click', async () => {
     glide({ center: L.latLng(g.lat, g.lon), zoom: Math.max(map.getZoom(), 16) });
   } catch (err) { toast(err.message, 'err'); }
 });
-$('#map-fit').addEventListener('click', () => { if (map) fitMap(); });
+$('#map-reset').addEventListener('click', resetMap);
 
 /* ---------- Claude 연동 ---------- */
 function claudeSheet() {
@@ -2655,7 +2683,7 @@ function about() {
         ${row('square.stack', '#5856D6', '내 여행', '첫 화면에 등록한 여행이 모두 모여요. 여행 중인 여행은 오늘 다음 일정과 비행을, 다가오는 여행은 D-day를 보여 줘요. 카드를 누르면 들어가고, 길게 누르면 편집·공유·삭제할 수 있어요. 여행 안에서는 왼쪽 위 ‹ 버튼으로 돌아와요.')}
         ${row('calendar', '#007AFF', '일정', '여행을 만들고 날짜별로 일정과 장소를 추가하세요. 일정을 누르면 길찾기·주변 추천·지도로 바로 이어져요.')}
         ${row('fork.knife', '#FF9500', '주변 추천', '현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게를 찾아요. 일정 시간대에 맞는 카테고리를 먼저 골라 줘요.')}
-        ${row('map', '#34C759', '지도 · 번호', '일정 목록의 번호가 곧 방문 순서예요. 지도의 핀 번호, 아래 카드 번호와 같아요. 카드를 넘기거나 핀을 누르면 지도가 그 장소와 다음 장소까지 부드럽게 확대해 따라가고, 다음 장소까지 거리·도보 시간을 보여 줘요. 오른쪽 위 두 번째(네 모서리) 버튼을 누르면 하루 동선 전체가 다시 보여요. 날짜 메뉴에서 ‘전체 일정’을 고르면 모든 날을 색으로 나눠 보여 줘요.')}
+        ${row('map', '#34C759', '지도 · 번호', '일정 목록의 번호가 곧 방문 순서예요. 지도의 핀 번호, 아래 카드 번호와 같아요. 카드를 넘기거나 핀을 누르면 지도가 그 장소와 다음 장소까지 부드럽게 확대해 따라가고, 다음 장소까지 거리·도보 시간을 보여 줘요. 지도를 움직이면 위에 ‘초기화’ 버튼이 나타나요. 누르면 하루 동선 전체와 첫 장소로 돌아가요. 날짜 메뉴에서 ‘전체 일정’을 고르면 모든 날을 색으로 나눠 보여 줘요.')}
         ${row('route', '#0062CE', '동선 추천', '가고 싶은 장소만 넣어 두면 이동 거리가 가장 짧은 순서를 찾아 일정 순서를 맞춰 줘요. 시간을 정한 일정은 그대로 두고, 바꾼 뒤에도 되돌릴 수 있어요. 거리는 직선 기준이에요.')}
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
