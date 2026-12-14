@@ -192,19 +192,57 @@ async function fetchJSON(url, opts = {}, ms = 25000) {
     return await r.json();
   } finally { clearTimeout(timer); }
 }
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
-async function overpass(query) {
-  let lastErr;
-  for (const ep of OVERPASS) {
-    try {
-      return await fetchJSON(ep, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'data=' + encodeURIComponent(query),
-      }, 30000);
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr;
+// 공개 Overpass 서버들. 서버마다 자주 멈추거나(504·연결 끊김) 고장 난 채 HTTP 200 + 오류 페이지를 주기도 한다.
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+async function overpassAt(ep, query, signal) {
+  const r = await fetch(ep, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'data=' + encodeURIComponent(query),
+    signal,
+  });
+  if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+  let d;
+  try { d = JSON.parse(await r.text()); } catch { throw new Error('bad response'); }   // 고장 난 서버의 XHTML 오류 페이지
+  if (!d || !Array.isArray(d.elements)) throw new Error('bad response');
+  if (d.remark && /error/i.test(d.remark) && !d.elements.length) throw new Error(d.remark);   // 시간 초과·메모리 부족
+  return d;
+}
+// 한 서버가 느리거나 고장 나도 오래 기다리지 않게: 하나 보내고, 실패하면 바로, 늦으면 몇 초 뒤 다음 서버에도 보낸다.
+// 먼저 온 정상 응답을 쓰고 나머지 요청은 끊는다. onSlow: 다음 서버로 넘어갈 때 (안내 문구용)
+function overpass(query, { onSlow, total = 20000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const ctrls = [];
+    let next = 0, live = 0, done = false, hedge = 0, lastErr = new Error('overpass');
+    const finish = (data, err) => {
+      if (done) return;
+      done = true; clearTimeout(hedge); clearTimeout(deadline);
+      ctrls.forEach((c) => c.abort());
+      if (data) resolve(data); else reject(err);
+    };
+    const deadline = setTimeout(() => finish(null, Object.assign(new Error('timeout'), { timeout: true })), total);
+    const launch = () => {
+      if (done || next >= OVERPASS.length) return;
+      if (next > 0 && onSlow) onSlow();
+      const ep = OVERPASS[next++], ac = new AbortController();
+      ctrls.push(ac); live++;
+      clearTimeout(hedge);
+      hedge = setTimeout(launch, next === 1 ? 2500 : 4000);   // 건강한 서버는 보통 1~2초 안에 답한다
+      overpassAt(ep, query, ac.signal).then((d) => finish(d), (e) => {
+        live--;
+        if (done) return;
+        lastErr = e;
+        if (next < OVERPASS.length) launch();
+        else if (!live) finish(null, lastErr);
+      });
+    };
+    launch();
+  });
 }
 const NOMI = 'https://nominatim.openstreetmap.org';
 async function geocode(q) {
@@ -217,15 +255,19 @@ async function reverseGeocode(lat, lon) {
     return { name: r.name || (r.display_name || '').split(',')[0] || '현재 위치', address: r.display_name || '' };
   } catch { return { name: '현재 위치', address: '' }; }
 }
-function getGPS() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('이 브라우저는 위치 기능을 지원하지 않아요'));
-    navigator.geolocation.getCurrentPosition(
-      (p) => { ui.gps = { lat: p.coords.latitude, lon: p.coords.longitude }; resolve(ui.gps); },
-      (e) => reject(new Error(e.code === 1 ? '위치 권한이 거부되었어요. 브라우저 설정에서 위치 접근을 허용해 주세요.' : '현재 위치를 가져오지 못했어요')),
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-    );
-  });
+// 현재 위치: 정확한 위치를 먼저 잠깐 기다리고, 실내 등에서 안 잡히면 대략적인 위치(와이파이·기지국)로 다시 받는다
+async function getGPS() {
+  if (!navigator.geolocation) throw new Error('이 브라우저는 위치 기능을 지원하지 않아요');
+  const once = (high, ms, age) => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: high, timeout: ms, maximumAge: age }));
+  let p;
+  try { p = await once(true, 9000, 60000); } catch (e) {
+    if (e.code === 1) throw new Error('위치 권한이 거부되었어요. 설정에서 이 앱(또는 Safari)의 위치 접근을 허용하거나, 기준 위치를 일정 장소로 바꿔 보세요.');
+    try { p = await once(false, 10000, 600000); } catch (e2) {
+      throw new Error(e2.code === 1 ? '위치 권한이 거부되었어요. 설정에서 위치 접근을 허용해 주세요.' : '현재 위치를 가져오지 못했어요. 기준 위치를 일정 장소로 바꿔 보세요.');
+    }
+  }
+  ui.gps = { lat: p.coords.latitude, lon: p.coords.longitude };
+  return ui.gps;
 }
 
 /* ---------- map links ---------- */
@@ -329,11 +371,49 @@ function sortResults() {
   else ui.results.sort((a, b) => b.score - a.score);
 }
 
+// Overpass 가 모두 안 될 때: Nominatim 의 장소 종류 검색(영어 특수 문구)으로 대신 찾는다. 요청은 1초에 한 번까지(이용 규칙).
+const NOMI_PHRASES = {
+  food: ['restaurant', 'fast food'], cafe: ['cafe'], dessert: ['bakery', 'ice cream'], bar: ['bar', 'pub'],
+  shop: ['department store', 'mall', 'clothes shop'], gift: ['gift shop'], market: ['supermarket', 'convenience store'],
+  sight: ['attraction', 'museum', 'viewpoint'],
+};
+// 카테고리의 Overpass 조건(["key"="v"] / ["key"~"^(a|b)$"])으로 결과 종류를 확인
+function catMatch(cat, key, val) {
+  return CATS[cat].q.some((q) => [...q.matchAll(/\["([^"]+)"(=|~)"([^"]+)"\]/g)].some(([, k, op, v]) => k === key && (op === '=' ? v === val : new RegExp(v).test(val))));
+}
+let nomiLast = 0;
+async function nominatimNearby(pt, R, cat, seq) {
+  const dLat = R / 111320, dLon = R / (111320 * Math.cos((pt.lat * Math.PI) / 180));
+  const box = [pt.lon - dLon, pt.lat + dLat, pt.lon + dLon, pt.lat - dLat].map((v) => v.toFixed(5)).join(',');
+  const out = new Map();
+  for (const phrase of NOMI_PHRASES[cat] || []) {
+    if (seq !== searchSeq) return [];
+    const wait = nomiLast + 1100 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    nomiLast = Date.now();
+    let list;
+    try {
+      list = await fetchJSON(`${NOMI}/search?format=jsonv2&q=${encodeURIComponent(phrase)}&viewbox=${box}&bounded=1&limit=40&extratags=1&namedetails=1&accept-language=ko,en`, {}, 12000);
+    } catch { continue; }
+    (list || []).forEach((x) => {
+      if (!catMatch(cat, x.category, x.type)) return;
+      const nd = x.namedetails || {};
+      const tags = { ...(x.extratags || {}), ...nd, [x.category]: x.type };
+      tags.name = nd.name || x.name;
+      if (!tags.name) return;
+      out.set(x.osm_type + x.osm_id, { id: x.osm_type + x.osm_id, lat: +x.lat, lon: +x.lon, tags });
+    });
+  }
+  return [...out.values()];
+}
+
+// 같은 조건을 다시 누르면 서버에 또 묻지 않는다 (10분). 새로 고침은 fresh 로 건너뛴다
+const searchCache = new Map();
 let searchSeq = 0;
-async function runSearch() {
+async function runSearch({ fresh = false } = {}) {
   const seq = ++searchSeq;
   renderHint();
-  ui.status = 'loading'; renderResults();
+  ui.status = 'loading'; ui.slow = false; ui.via = ''; renderResults();
   let pt;
   try {
     if (ui.origin === 'gps') pt = await getGPS();
@@ -346,33 +426,46 @@ async function runSearch() {
     if (seq !== searchSeq) return;
     ui.status = e.message; ui.results = []; renderResults(); return;
   }
+  if (seq !== searchSeq) return;
   ui.originPt = { lat: pt.lat, lon: pt.lon };
-  const R = ui.radius;
-  const q = `[out:json][timeout:25];(${CATS[ui.cat].q.map((x) => `${x}["name"](around:${R},${pt.lat},${pt.lon});`).join('')});out center tags 400;`;
-  try {
-    const data = await overpass(q);
+  const R = ui.radius, cat = ui.cat;
+  const key = `${cat}|${R}|${pt.lat.toFixed(4)},${pt.lon.toFixed(4)}`;
+  const hit = !fresh && searchCache.get(key);
+  let raw, via = '';
+  if (hit && Date.now() - hit.at < 600000) ({ raw, via } = hit);
+  else {
+    const q = `[out:json][timeout:25];(${CATS[cat].q.map((x) => `${x}["name"](around:${R},${pt.lat},${pt.lon});`).join('')});out center tags qt 400;`;
+    try {
+      const data = await overpass(q, { onSlow: () => { if (seq === searchSeq && !ui.slow) { ui.slow = true; renderResults(); } } });
+      raw = (data.elements || []).map((e) => ({ id: e.type + e.id, lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon, tags: e.tags || {} }));
+    } catch {
+      if (seq !== searchSeq) return;
+      if (navigator.onLine === false) { ui.results = []; ui.status = '인터넷에 연결되어 있지 않아요. 연결을 확인한 뒤 다시 시도해 주세요.'; renderResults(); return; }
+      ui.slow = true; renderResults();
+      raw = await nominatimNearby(pt, R, cat, seq);
+      if (seq !== searchSeq) return;
+      via = 'nominatim';
+      if (!raw.length) {
+        ui.results = [];
+        ui.status = '장소 정보 서버가 지금 응답하지 않아요. 잠시 후 다시 시도해 주세요.';
+        renderResults(); return;
+      }
+    }
     if (seq !== searchSeq) return;
-    const seen = new Set();
-    ui.results = (data.elements || []).map((e) => ({
-      id: e.type + e.id,
-      lat: e.lat ?? e.center?.lat,
-      lon: e.lon ?? e.center?.lon,
-      tags: e.tags || {},
-    })).filter((r) => {
-      if (r.lat == null || !r.tags.name) return false;
-      const k = r.tags.name + '|' + r.lat.toFixed(3) + r.lon.toFixed(3);
-      if (seen.has(k)) return false;
-      seen.add(k); return true;
-    });
-    ui.results.forEach((r) => { r.dist = distM(pt, r); r.score = score(r); });
-    sortResults();
-    ui.results = ui.results.slice(0, 60);
-    ui.status = ui.results.length ? '' : '주변에서 결과를 찾지 못했어요. 반경을 넓혀 보세요.';
-  } catch {
-    if (seq !== searchSeq) return;
-    ui.results = [];
-    ui.status = '장소 정보를 불러오지 못했어요. 네트워크를 확인하거나 잠시 후 다시 시도해 주세요.';
+    searchCache.set(key, { raw, via, at: Date.now() });
   }
+  const seen = new Set();
+  ui.results = raw.filter((r) => {
+    if (r.lat == null || !r.tags.name) return false;
+    const k = r.tags.name + '|' + r.lat.toFixed(3) + r.lon.toFixed(3);
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  }).map((r) => ({ ...r, dist: distM(pt, r) })).filter((r) => r.dist <= R * 1.05);
+  ui.results.forEach((r) => { r.score = score(r); });
+  sortResults();
+  ui.results = ui.results.slice(0, 60);
+  ui.via = via;
+  ui.status = ui.results.length ? '' : `${fmtRadius(R)} 안에서 ${CATS[cat].label}을 찾지 못했어요. 반경을 넓혀 보세요.`;
   renderResults();
 }
 

@@ -398,7 +398,7 @@ $('#navbar').addEventListener('click', (e) => {
   if (b.dataset.a === 'new-trip') editTrip(null);
   if (b.dataset.a === 'add') addMenu(b);
   if (b.dataset.a === 'add-ticket') addTicket();
-  if (b.dataset.a === 'refresh') search();
+  if (b.dataset.a === 'refresh') search({ fresh: true });
 });
 
 function onScroll() {
@@ -1704,7 +1704,8 @@ function renderNear() {
     });
     $('#results').addEventListener('click', (e) => {
       const b = e.target.closest('[data-a]');
-      if (b && b.dataset.a === 'search') { search(); return; }
+      if (b && b.dataset.a === 'search') { search({ fresh: !!ui.status }); return; }
+      if (b && b.dataset.a === 'far') { ui.origin = b.dataset.id; renderOrigin(); renderCats(); renderHint(); search(); return; }
       const r = e.target.closest('[data-place]');
       if (r) { const p = ui.results.find((x) => x.id === r.dataset.place); if (p) openPlace(p); }
     });
@@ -1753,15 +1754,34 @@ function renderHint() {
     el.textContent = it ? `‘${it.title}’${it.time ? `(${it.time})` : ''} 일정 장소에서 ${fmtRadius(ui.radius)} 이내의 ${c.label}을 찾아요.` : '';
   }
 }
-function search() { ui.searched = true; renderNav(); return runSearch(); }
+function search(opts) { ui.searched = true; renderNav(); return runSearch(opts); }
+// 현재 위치가 여행지에서 멀면(여행 전·후) 그 근처 대신 일정 장소 기준으로 찾자고 권한다
+function farTripPlace() {
+  const t = trip();
+  if (!t || ui.origin !== 'gps' || !ui.originPt) return null;
+  const items = t.items.filter((x) => x.place && !x.flight).sort(sortItems);
+  if (!items.length || Math.min(...items.map((x) => distM(ui.originPt, x.place))) < 50000) return null;
+  const today = isoDate(new Date());
+  return items.find((x) => x.date >= today) || items[0];
+}
+function farHint() {
+  const x = farTripPlace();
+  return x ? `<div class="list"><button class="row place far" data-a="far" data-id="${esc(x.id)}">
+      <span class="glyph" style="--c:#0071EC">${icon('airplane')}</span>
+      <span class="c"><span class="title">지금 위치가 여행지에서 멀어요</span><span class="sub">‘${esc(x.title)}’ 주변으로 찾아볼까요?</span></span>
+      ${icon('chevron.right', 'chev')}</button></div>` : '';
+}
 
 function renderResults() {
   const el = $('#results');
   if (!el) return;
   if (ui.tab === 'near') renderNav();
-  if (ui.status === 'loading') { el.innerHTML = `<div class="loading">${spinner('lg')}주변 장소를 찾는 중…</div>`; return; }
+  if (ui.status === 'loading') {
+    el.innerHTML = `<div class="loading" role="status">${spinner('lg')}<span>${ui.slow ? '장소 서버가 붐벼서 다른 서버에서 찾는 중…' : '주변 장소를 찾는 중…'}</span></div>`;
+    return;
+  }
   if (ui.status) {
-    el.innerHTML = `<div class="empty">${icon('exclamation.circle', 'big')}<h2>결과를 표시할 수 없어요</h2><p>${esc(ui.status)}</p>
+    el.innerHTML = `${farHint()}<div class="empty">${icon('exclamation.circle', 'big')}<h2>결과를 표시할 수 없어요</h2><p>${esc(ui.status)}</p>
       <div class="btns"><button class="btn tinted" data-a="search">다시 시도</button></div></div>`;
     return;
   }
@@ -1773,7 +1793,7 @@ function renderResults() {
     return;
   }
   const c = CATS[ui.cat];
-  el.innerHTML = `<div class="section-head"><span>${esc(c.label)} ${ui.results.length}곳</span><span>${ui.sort === 'rec' ? '정보가 풍부하고 가까운 순' : '가까운 순'}</span></div>
+  el.innerHTML = `${farHint()}<div class="section-head"><span>${esc(c.label)} ${ui.results.length}곳</span><span>${ui.sort === 'rec' ? '정보가 풍부하고 가까운 순' : '가까운 순'}</span></div>
     <div class="list">${ui.results.map((r) => {
       const t = r.tags;
       const name = t['name:ko'] || t.name;
@@ -1790,7 +1810,7 @@ function renderResults() {
         <span class="trail"><b>${fmtDist(r.dist)}</b><small>도보 ${walkMin(r.dist)}분</small></span>
       </button>`;
     }).join('')}</div>
-    <p class="section-foot">장소 정보: © OpenStreetMap contributors. 영업시간 등은 실제와 다를 수 있어요.</p>`;
+    <p class="section-foot">${ui.via === 'nominatim' ? '기본 장소 서버가 응답하지 않아 다른 경로(Nominatim)로 찾았어요. 평소보다 결과가 적을 수 있어요. ' : ''}장소 정보: © OpenStreetMap contributors. 영업시간 등은 실제와 다를 수 있어요.</p>`;
 }
 
 /* ---------- 장소 카드 ---------- */
