@@ -462,7 +462,7 @@ const GOOG = (() => {
 
   return {
     S_CAL, S_DRIVE, redirect, redirectUri, appOrigin: () => location.origin,
-    clientId, configured, connected, tokenOk, has, signIn, signOut, boot, run, tripEvents, ics, calUrl, calState,
+    clientId, configured, connected, tokenOk, has, signIn, signOut, boot, run, tripEvents, tripTz, ics, calUrl, calState,
     check: busy('드라이브 확인 중…', check), backup: busy('드라이브에 백업하는 중…', backup), restore: busy('드라이브에서 불러오는 중…', restore),
     setClientId: (v) => { g.clientId = String(v || '').trim(); store(); emit(); },
     setAuto: (on) => { g.auto = !!on; store(); emit(); if (on) changed(); },

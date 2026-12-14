@@ -99,6 +99,8 @@ const P = {
   'exclamation.triangle': '<path d="M12 4.2 2.8 19.5h18.4z"/><path d="M12 10v4.3M12 17.1v.1"/>',
   'arrow.up.right': '<path d="M7 17 17 7M9 7h8v8"/>',
   'sun.max': '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
+  camera: '<path d="M4 8.6A1.6 1.6 0 0 1 5.6 7h2.2l1.5-2h5.4l1.5 2h2.2A1.6 1.6 0 0 1 20 8.6v8.8a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 17.4z"/><circle cx="12" cy="12.6" r="3.3"/>',
+  translate: '<path d="M3.5 6h9M8 4v2M10.6 6c-.9 3.6-3.4 6.4-6.6 7.9M5.8 9.2c1.2 1.9 2.8 3.3 4.7 4.2"/><path d="m12.4 20 3.9-9 3.9 9M13.8 17h5.1"/>',
   'person.crop.circle': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3.2"/><path d="M6.3 18.3c1.3-2 3.3-3.1 5.7-3.1s4.4 1.1 5.7 3.1"/>',
   cloud: '<path d="M7.2 18.5h10a3.9 3.9 0 0 0 .6-7.7 5.6 5.6 0 0 0-10.7-1.3A4.5 4.5 0 0 0 7.2 18.5z"/>',
   'ellipsis': F('M5.3 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M15.7 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0'),
@@ -477,6 +479,7 @@ function mainMenu(anchor) {
       { label: '일정 업데이트', sub: '바뀐 내용을 Claude와 반영 · 날짜 옮기기', icon: 'refresh', run: () => updateSheet(t) },
       { label: 'Claude 일정 붙여넣기', sub: '항공편 시각·게이트 업데이트도', icon: 'doc.on.clipboard', run: pasteSheet },
     ],
+    [{ label: '사진 번역', sub: '메뉴판·안내문 · 영어·중국어·일본어·한국어', icon: 'translate', run: translateSheet }],
     [
       GOOG.connected() && GOOG.has(GOOG.S_CAL)
         ? { label: '구글 캘린더에 넣기', sub: t.gcal ? '켜짐 · 바뀌면 캘린더도 바뀌어요' : '‘여행메이트’ 캘린더', icon: 'calendar', checked: !!t.gcal, run: () => setGcal(t, !t.gcal) }
@@ -494,6 +497,7 @@ function homeMenu(anchor) {
       { label: 'Claude로 일정 만들기', icon: 'sparkles', run: claudeSheet },
       { label: 'Claude 일정 붙여넣기', icon: 'doc.on.clipboard', run: pasteSheet },
     ],
+    [{ label: '사진 번역', sub: '메뉴판·안내문 · 영어·중국어·일본어·한국어', icon: 'translate', run: translateSheet }],
     [
       { label: '백업 파일 저장', icon: 'tray.up', run: async () => { const n = await exportData(); toast(n ? `백업 파일을 저장했어요 (티켓 ${n}장 포함)` : '백업 파일을 저장했어요'); } },
       { label: '백업 파일 불러오기', icon: 'tray.down', run: () => $('#import-file').click() },
@@ -3082,6 +3086,7 @@ function about() {
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('refresh', '#0071A4', '일정 업데이트', '일정이 바뀌면 여행 안 ⋯ → 일정 업데이트에 바뀐 내용을 적어 Claude에게 보내고, 답변을 붙여넣으세요. 바뀐 곳·새 일정·빠지는 일정을 비교해 보여 주고, 고른 것만 반영해요. 날짜만 밀렸다면 여행 정보 편집에서 시작일을 바꾸면 일정도 함께 옮겨져요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
+        ${row('translate', '#5E5CE6', '사진 번역', '⋯ → 사진 번역에서 메뉴판·안내문을 찍으면 글자를 기기 안에서 읽어(일본어·중국어 간체/번체·영어·한국어) 구글 번역·파파고로 바로 넘겨요. 사진 속 언어는 여행지에 맞춰 골라 둬요. 세로쓰기·손글씨처럼 잘 못 읽는 사진은 ‘Claude에게 사진으로 묻기’로 사진째 보내 메뉴 설명까지 받을 수 있어요. 데스크톱 Chrome처럼 번역기가 내장된 브라우저에서는 앱 안에서 바로 번역해요.')}
         ${row('person.crop.circle', '#1A73E8', '구글 캘린더 · 드라이브', '첫 화면 ⋯ → 구글 계정 연동. 연결하면 여행을 구글 캘린더의 ‘여행메이트’ 캘린더에 넣고, 앱에서 고치면 캘린더도 따라 바뀌어요. 일정·저장 장소·티켓은 구글 드라이브에 자동 백업돼서 다른 휴대폰에서 연결하면 그대로 불러올 수 있어요. 로그인 없이도 여행 안 ⋯ → 캘린더 파일로 내보내기로 구글·iPhone 캘린더에 넣을 수 있어요.')}
         ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 티켓 탭에서는 날짜별·시간순으로 모아 보여 주고, 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
@@ -3092,6 +3097,183 @@ function about() {
       </div>
       <div class="list">${row('lock', '#8E8E93', '개인정보', '일정과 티켓 파일은 이 기기의 브라우저에 저장돼요. 다른 기기로 옮기려면 구글 드라이브 백업이나 백업 파일 저장·불러오기를 쓰세요 (티켓도 함께 담겨요). 구글에 연결하면 일정은 내 구글 계정(캘린더·드라이브)으로만 보내고, 로그인 토큰은 이 기기에만 남아요. iPhone은 Safari와 홈 화면 앱의 저장 공간이 따로라서, 홈 화면 앱으로 쓸 거라면 그 안에서 추가하세요.')}</div>
       <p class="section-foot">장소 정보: © OpenStreetMap contributors (Overpass API, Nominatim). 영업시간 등은 실제와 다를 수 있어요.</p>`,
+  });
+}
+
+/* ---------- 사진 번역 ----------
+   메뉴판·안내문 사진의 글자를 이 기기에서 읽고(translate.js), 앱 안(브라우저 번역기) 또는 구글 번역·파파고·Claude로 번역한다. */
+function translateSheet() {
+  const t = ui.view === 'trip' ? trip() : null;
+  const st = { ...TR.defaults(t), url: '', prep: null, file: null, busy: '', pct: null, res: null, err: '', text: '', aiAsked: false };
+  let runId = 0, tok = 0, aiTimer = 0;
+  const opts = (sel, skip) => TR.ORDER.filter((k) => k !== skip).map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TR.LANGS[k].label}</option>`).join('');
+  const lines = () => st.text.split('\n').map((s) => s.trim()).filter(Boolean);
+  const label = (k) => TR.LANGS[k].label;
+  function boxes() {
+    const r = st.res;
+    if (!r || !r.lines.length) return '';
+    const a = (r.angle * Math.PI) / 180, cs = Math.cos(a), sn = Math.sin(a);
+    return r.lines.map((l) => {
+      const b = l.box, bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+      const cx = (b.x0 + b.x1) / 2 - r.W / 2, cy = (b.y0 + b.y1) / 2 - r.H / 2;
+      const ox = r.W / 2 + cx * cs - cy * sn, oy = r.H / 2 + cx * sn + cy * cs;   // 바로잡은 사진 → 원래 사진 좌표
+      const pc = (v, d) => ((v / d) * 100).toFixed(2);
+      return `<i class="tr-box${l.conf < 60 ? ' low' : ''}" style="left:${pc(ox - bw / 2, r.W)}%;top:${pc(oy - bh / 2, r.H)}%;width:${pc(bw, r.W)}%;height:${pc(bh, r.H)}%;${r.angle ? `transform:rotate(${r.angle}deg)` : ''}"></i>`;
+    }).join('');
+  }
+  function statusHtml() {
+    if (st.busy) return `<div class="sv-status" role="status">${spinner()}<span>${esc(st.busy)}${st.pct != null ? ` ${Math.round(st.pct * 100)}%` : ''}</span></div>`;
+    if (st.err) return `<p class="sv-done g-err">${icon('exclamation.circle')}<span>${esc(st.err)}</span></p>`;
+    return '';
+  }
+  function linkRows() {
+    const has = lines().length;
+    return `
+      ${has ? `<a class="row tint" id="tr-google" href="${esc(TR.googleUrl(lines(), st.src, st.dst))}" target="_blank" rel="noopener">${icon('translate', 'lead')}<span class="c"><span>구글 번역에서 보기</span><small>읽은 글자를 넘겨요</small></span>${icon('arrow.up.right', 'chev')}</a>
+      <a class="row tint" id="tr-papago" href="${esc(TR.papagoUrl(lines(), st.src, st.dst))}" target="_blank" rel="noopener">${icon('translate', 'lead')}<span class="c"><span>파파고에서 보기</span><small>읽은 글자를 넘겨요</small></span>${icon('arrow.up.right', 'chev')}</a>` : ''}
+      <button class="row tint" id="tr-claude">${icon('sparkles', 'lead')}<span class="c"><span>Claude에게 사진으로 묻기</span><small>메뉴 설명까지 · 글자를 잘 못 읽었을 때 · 공유 시트에서 Claude 앱 선택</small></span></button>
+      ${has ? `<button class="row tint" id="tr-copy">${icon('doc.on.doc', 'lead')}읽은 글자 복사</button>` : ''}`;
+  }
+  function outHtml() {
+    if (!st.url) return '';
+    const r = st.res, ratio = r ? r.W / r.H : null;
+    return `
+      <div class="tr-fig"><div class="tr-img" ${ratio ? `style="aspect-ratio:${r.W}/${r.H};width:min(100%, calc(38vh * ${ratio.toFixed(4)}))"` : ''}><img src="${st.url}" alt="고른 사진">${boxes()}</div></div>
+      <div id="tr-status">${statusHtml()}</div>
+      ${r ? (r.lines.length ? `
+        <div class="section-head"><span>읽은 글자</span><span>틀린 글자는 고칠 수 있어요</span></div>
+        <div class="list"><div class="row field"><textarea id="tr-text" rows="${Math.min(10, Math.max(3, r.rows.length + 1))}" lang="${st.src}" spellcheck="false" aria-label="읽은 글자">${esc(st.text)}</textarea></div></div>
+        <div id="tr-ai"></div>`
+        : `<p class="hint">글자를 찾지 못했어요. 글자가 화면에 크고 바르게 나오게 다시 찍거나, 위의 ‘사진 속 언어’가 맞는지 확인해 주세요. 세로쓰기·손글씨는 Claude에게 물어보는 편이 정확해요.</p>`) : ''}
+      ${r || st.err ? `<div class="section-head">${r && r.lines.length ? `${label(st.dst)}로 번역` : '사진으로 번역'}</div><div class="list" id="tr-links">${linkRows()}</div>
+        <p class="section-foot">사진은 이 기기 안에서 읽어요. 구글 번역·파파고에는 읽은 글자만, Claude에는 이 사진을 보내요. 세로쓰기·손글씨·장식 글꼴은 잘 못 읽을 수 있어요.</p>` : ''}`;
+  }
+  const renderOut = () => { const el = $('#tr-out'); if (el) el.innerHTML = outHtml(); };
+  const renderStatus = () => { const el = $('#tr-status'); if (el) el.innerHTML = statusHtml(); };
+  const renderLinks = () => { const el = $('#tr-links'); if (el) el.innerHTML = linkRows(); };
+  // 브라우저에 내장 번역기가 있으면 앱 안에서 줄마다 번역 (없으면 아무것도 안 보임)
+  async function ai() {
+    const el = $('#tr-ai');
+    if (!el) return;
+    const ls = lines(), my = runId, key = `${st.src}>${st.dst}>${st.text}`;
+    if (!ls.length) { el.innerHTML = ''; return; }
+    const s = await TR.aiState(st.src, st.dst);
+    if (my !== runId || !$('#tr-ai')) return;
+    if (!s) { el.innerHTML = ''; return; }
+    const head = `<div class="section-head"><span>${label(st.dst)} 번역</span><span>이 브라우저의 번역기</span></div>`;
+    if (s === 'download' && !st.aiAsked) {
+      el.innerHTML = `${head}<div class="list"><button class="row tint" id="tr-ai-go">${icon('translate', 'lead')}<span class="c"><span>여기서 바로 번역하기</span><small>번역 모델을 이 브라우저에 한 번 받아요</small></span></button></div>`;
+      return;
+    }
+    el.innerHTML = `${head}<div class="sv-status" role="status">${spinner()}<span>번역하는 중</span></div>`;
+    try {
+      const out = await TR.aiTranslate(ls, st.src, st.dst, (p) => { const x = $('#tr-ai .sv-status span'); if (x) x.textContent = `번역 모델을 받는 중 ${Math.round(p * 100)}%`; });
+      if (my !== runId || `${st.src}>${st.dst}>${st.text}` !== key || !$('#tr-ai')) return;
+      el.innerHTML = `${head}<div class="list tr-pairs">${ls.map((o, i) => `<div class="row"><span class="c"><span lang="${st.dst}">${esc(out[i] || '')}</span><small lang="${st.src}">${esc(o)}</small></span></div>`).join('')}</div>`;
+    } catch { if ($('#tr-ai')) el.innerHTML = ''; }
+  }
+  async function run() {
+    if (!st.prep) return;
+    const my = ++runId;
+    Object.assign(st, { busy: `${label(st.src)} 글자를 읽는 중`, pct: null, res: null, err: '' });
+    renderOut();
+    try {
+      const r = await TR.read(st.prep, st.src, (txt, p) => { if (my !== runId) return; st.busy = txt; st.pct = p; renderStatus(); });
+      if (my !== runId || sheetToken !== tok) return;
+      Object.assign(st, { res: r, text: r.rows.join('\n'), busy: '' });
+      renderOut(); ai();
+      // 결과가 보이게: 사진을 맨 위로 올린다 (사진 아래로 읽은 글자가 이어짐)
+      const fig = $('#tr-out .tr-fig');
+      if (fig) fig.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
+    } catch (e) {
+      if (my !== runId || sheetToken !== tok) return;
+      Object.assign(st, { busy: '', err: e.message || '글자를 읽지 못했어요' });
+      renderOut();
+    }
+  }
+  async function pick(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i.test(file.name)) { toast('사진 파일을 골라 주세요', 'err'); return; }
+    const my = ++runId;
+    if (st.url) URL.revokeObjectURL(st.url);
+    if (st.prep) st.prep.dispose();
+    Object.assign(st, { url: URL.createObjectURL(file), prep: null, file: null, res: null, err: '', busy: '사진을 준비하는 중', pct: null, text: '', aiAsked: false });
+    renderOut();
+    try {
+      const prep = await TR.prepare(file);
+      if (my !== runId || sheetToken !== tok) { prep.dispose(); return; }
+      st.prep = prep;
+      st.file = new File([prep.photo], 'photo.jpg', { type: 'image/jpeg' });
+    } catch (e) {
+      if (my !== runId) return;
+      Object.assign(st, { busy: '', err: e.message || '사진을 열 수 없어요' });
+      renderOut();
+      return;
+    }
+    $('#tr-shoot .t').textContent = '다시 찍기';
+    run();
+  }
+  openSheet({
+    title: '사진 번역',
+    left: cancelBtn('닫기'),
+    large: true,
+    body: `<input type="file" id="tr-cam" accept="image/*" capture="environment" hidden><input type="file" id="tr-file" accept="image/*" hidden>
+      <div id="tr-body">
+        <p class="sheet-intro">${icon('translate')}<span>메뉴판·안내문 사진의 글자를 읽어 번역해요. 사진 속 글자는 이 기기 안에서 읽어요.</span></p>
+        <div class="list">
+          <label class="row kv"><span>사진 속 언어</span><select class="pill-input" id="tr-src">${opts(st.src)}</select></label>
+          <label class="row kv"><span>번역할 언어</span><select class="pill-input" id="tr-dst">${opts(st.dst, st.src)}</select></label>
+        </div>
+        <div class="pad tr-btns"><button class="btn filled" id="tr-shoot">${icon('camera')}<span class="t">사진 찍기</span></button><button class="btn tinted" id="tr-album">${icon('photo')}앨범에서</button></div>
+        <div id="tr-out"></div>
+      </div>`,
+    onMount: () => {
+      tok = sheetToken;
+      const body = $('#tr-body');
+      const watch = setInterval(() => { if (sheetToken !== tok) { clearInterval(watch); runId++; if (st.url) URL.revokeObjectURL(st.url); if (st.prep) st.prep.dispose(); } }, 1000);
+      $('#tr-cam').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; pick(f); });
+      $('#tr-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; pick(f); });
+      body.addEventListener('change', (e) => {
+        if (e.target.id === 'tr-src') {
+          st.src = e.target.value;
+          if (st.dst === st.src) st.dst = st.src === 'ko' ? 'en' : 'ko';
+          $('#tr-dst').innerHTML = opts(st.dst, st.src);
+          TR.remember(st.src, st.dst);
+          run();
+        } else if (e.target.id === 'tr-dst') {
+          st.dst = e.target.value;
+          TR.remember(st.src, st.dst);
+          if (st.res) { renderOut(); ai(); }
+        }
+      });
+      body.addEventListener('input', (e) => {
+        if (e.target.id !== 'tr-text') return;
+        st.text = e.target.value;
+        clearTimeout(aiTimer);
+        aiTimer = setTimeout(() => { renderLinks(); ai(); }, 600);
+      });
+      body.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        switch (b.id) {
+          case 'tr-shoot': $('#tr-cam').click(); break;
+          case 'tr-album': $('#tr-file').click(); break;
+          case 'tr-copy': copyText(st.text.trim(), '읽은 글자를 복사했어요'); break;
+          case 'tr-ai-go': st.aiAsked = true; ai(); break;
+          case 'tr-claude': {
+            const f = st.file, text = TR.prompt(st.dst);
+            // 공유 시트는 누른 직후에 열어야 해서 기다리지 않고 바로 부른다
+            if (f && navigator.canShare && navigator.canShare({ files: [f] })) {
+              navigator.share({ files: [f], text }).catch((x) => { if (x.name !== 'AbortError') toast('공유하지 못했어요', 'err'); });
+            } else {
+              window.open(`https://claude.ai/new?q=${encodeURIComponent(text)}`, '_blank', 'noopener');
+              toast('Claude 새 대화에 사진을 첨부해 보내세요');
+            }
+            break;
+          }
+        }
+      });
+    },
   });
 }
 

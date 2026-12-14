@@ -101,6 +101,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - 🅿️ 인천공항 터미널과 주차대행: 운항 항공사로 T1/T2를 자동 판단하고(직접 변경 가능), 해당 터미널의 **공식 주차대행 예약 페이지**와 접수 장소, ‘출발 3시간 전’ 안내를 표시. 귀국편이 다른 터미널에 도착하면 경고
 - 🚪 게이트: 출발 전날·당일 일정 맨 위에 출발 카드. **게이트 확인**에서 인천공항 출발 현황·Google·네이버·FlightAware를 바로 열거나, **Claude에서 조회** → 답변을 붙여넣으면 시각·터미널·게이트가 자동 반영
 - 🎟 티켓: 탑승권·입장권의 QR 이미지나 PDF를 일정에 연결해 보관. PDF는 기기에서 쪽마다 이미지로 바꿔 오프라인에서도 바로 열리고, 크게 보기는 흰 바탕 + 화면 꺼짐 방지
+- 🈯 **사진 번역**: ⋯ → **사진 번역**에서 메뉴판·안내문을 찍거나 앨범에서 고르면, 일본어·중국어(간체·번체)·영어·한국어 글자를 **기기 안에서** 읽어(Tesseract.js) 사진 위에 읽은 줄을 표시하고, 메뉴 이름과 가격을 한 줄로 묶어 보여 줌(틀린 글자는 고칠 수 있음). 번역은 **구글 번역·파파고**로 읽은 글자를 넘기거나, 데스크톱 Chrome처럼 번역기가 내장된 브라우저에서는 앱 안에서 줄마다 번역. 세로쓰기·손글씨처럼 잘 못 읽는 사진은 **Claude에게 사진으로 묻기**(공유 시트 → Claude 앱)로 메뉴 설명까지. 사진 속 언어는 여행지에 맞춰 미리 골라 둠(도쿄 → 일본어, 타이베이 → 번체 …). 언어 데이터는 고른 언어만 처음 한 번 받음(각 약 2MB) (`docs/translate.js`)
 - 📆 **구글 캘린더 동기화**: 구글 계정을 연결하고 여행마다 **구글 캘린더에 넣기**를 켜면, 앱이 만든 ‘여행메이트’ 캘린더에 여행 기간(종일)·시간을 정한 일정(그 장소의 현지 시간대)·비행(출발/도착 공항 시간대, 3시간 전 알림)·시간 미정 장소(날마다 종일 일정 하나, 방문 순서대로)를 넣음. 앱에서 고치면 몇 초 뒤 바뀐 일정만 수정하고, 빠진 일정·끈 여행·지운 여행의 일정은 지움 (`docs/gsync.js`)
 - ☁️ **구글 드라이브 백업**: 일정·구글 저장 장소·티켓 파일을 드라이브의 앱 전용 숨은 공간에 자동 백업(바뀌면 몇 초 뒤, 티켓은 새것만). 다른 휴대폰에서 같은 계정을 연결하면 ‘드라이브에 더 최근 백업이 있어요’ → **불러오기**. 다른 기기가 더 최근에 백업했으면 덮어쓰지 않고 불러오기/덮어쓰기를 물어봄
 - 📅 **캘린더 파일로 내보내기**(로그인 없이): 여행 안 ⋯ → `.ics` 파일 저장 → 열면 구글·iPhone 캘린더에 추가
@@ -114,7 +115,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - **게이트 자동 조회를 하지 않는 이유**: 인천공항 운항 정보 API(공공데이터포털)는 인증키가 필요하고 브라우저에서 직접 부를 수 없어(CORS), 서버 없이 GitHub Pages에서만 도는 이 앱에서는 ‘공식 페이지 열기 + Claude 조회 결과 붙여넣기 + 직접 입력’으로 처리합니다. 완전 자동이 필요하면 키를 숨겨 둘 작은 프록시 서버(예: Cloudflare Workers)를 추가해야 합니다.
 - 공항 좌표·시간대: [mwgg/Airports](https://github.com/mwgg/Airports) (MIT)에서 188개 공항만 추려 `docs/flights.js`에 넣었습니다.
 - PDF 변환: [pdf.js](https://github.com/mozilla/pdf.js) `pdfjs-dist@6.5.438` (Apache-2.0)을 `docs/vendor/pdfjs/`에 넣고, PDF 티켓을 추가할 때만 불러옵니다 (`SOURCE.md` 참고).
-- 항공권 읽기: [Tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0 · tesseract.js-core 7.0.0 (Apache-2.0)과 한국어·영어 학습 데이터(`4.0.0_best_int`)를 `docs/vendor/tesseract/`에, [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9 (MIT, zxing-cpp Apache-2.0)를 `docs/vendor/zxing/`에 넣었습니다. 항공권으로 추가할 때만 불러옵니다 (각 폴더의 `SOURCE.md`). 읽은 글자에서 항공편을 찾는 규칙은 `docs/flights.js`의 `scanFlightsText`·`parseBCBP`에 있습니다.
+- 항공권 읽기·사진 번역: [Tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0 · tesseract.js-core 7.0.0 (Apache-2.0)과 한국어·영어·일본어·중국어 간체/번체 학습 데이터(`4.0.0_best_int`)를 `docs/vendor/tesseract/`에, [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9 (MIT, zxing-cpp Apache-2.0)를 `docs/vendor/zxing/`에 넣었습니다. 항공권으로 추가·사진 번역을 쓸 때만 불러옵니다 (각 폴더의 `SOURCE.md`). 읽은 글자에서 항공편을 찾는 규칙은 `docs/flights.js`의 `scanFlightsText`·`parseBCBP`에 있습니다.
 
 ### 구글 계정 연동 준비 (처음 한 번, 약 10분)
 이 앱은 서버 없이 GitHub Pages에서만 돌기 때문에, 구글 로그인에 쓸 **OAuth 클라이언트 ID**를 내 구글 클라우드에서 한 번 만들어야 합니다(무료). 앱의 첫 화면 ⋯ → **구글 계정 연동**에도 같은 안내와 복사 버튼이 있습니다.
@@ -148,7 +149,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - **Liquid Glass**: [dashersw/liquid-glass-js](https://github.com/dashersw/liquid-glass-js)(MIT)의 셰이더 구성(그라디언트 틴트·림 라이트·가장자리 굴절광·캡슐 모양)을 실시간 CSS `backdrop-filter`로 옮겨, 탭 바·바 버튼·메뉴·액션 시트·알림·지도 컨트롤에만 썼습니다. 라이브러리 자체는 페이지를 한 번 캡처해 비추는 방식이라 내용이 계속 바뀌는 이 앱에는 넣지 않았습니다. 이유와 대응표: [`references/liquid-glass-js.md`](.claude/skills/apple-hig-web/references/liquid-glass-js.md).
 - 접근성: 모든 글자 4.5:1 이상, Dynamic Type, 다크 모드, 동작 줄이기(크로스페이드), 투명도 줄이기(불투명 재질), 대비 증가를 지원합니다.
 
-파일 구성: `docs/core.js`(데이터·검색·가져오기·동선 최적화 로직), `docs/flights.js`(공항·항공사·터미널·주차대행·운항 정보·항공권 글자/바코드 해석), `docs/scan.js`(항공권 이미지·PDF 읽기), `docs/tickets.js`(티켓 보관 IndexedDB·PDF 변환), `docs/update.js`(일정 업데이트 비교), `docs/saved.js`(구글 저장 장소 가져오기), `docs/gsync.js`(구글 로그인·캘린더 동기화·드라이브 백업·.ics), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
+파일 구성: `docs/core.js`(데이터·검색·가져오기·동선 최적화 로직), `docs/flights.js`(공항·항공사·터미널·주차대행·운항 정보·항공권 글자/바코드 해석), `docs/scan.js`(항공권 이미지·PDF 읽기), `docs/tickets.js`(티켓 보관 IndexedDB·PDF 변환), `docs/update.js`(일정 업데이트 비교), `docs/saved.js`(구글 저장 장소 가져오기), `docs/gsync.js`(구글 로그인·캘린더 동기화·드라이브 백업·.ics), `docs/translate.js`(사진 번역: 글자 읽기·번역 연결), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
 
 ## 배포 (GitHub Pages)
 1. GitHub 저장소 → **Settings → Pages**

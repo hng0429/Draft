@@ -1,10 +1,10 @@
 // 여행메이트 service worker: 앱 파일은 네트워크 우선(오프라인이면 캐시), 외부 API는 통과
-// PDF 도구(vendor/pdfjs)·항공권 읽기 도구(vendor/tesseract, vendor/zxing)는 처음 쓸 때 받아서 캐시한다
+// PDF 도구(vendor/pdfjs)·글자 읽기 도구(vendor/tesseract: 항공권·사진 번역, vendor/zxing)는 처음 쓸 때 받아서 캐시한다
 // 네트워크 요청은 브라우저 HTTP 캐시를 다시 확인(no-cache)한다: 배포 직후 새 HTML에 옛 JS·CSS가 섞여
 // 화면이 멈추는 일이 없게 (바뀌지 않은 파일은 304로 가볍게 끝난다)
-const CACHE = 'tripmate-v14';
+const CACHE = 'tripmate-v15';
 const SHELL = [
-  './', 'index.html', 'style.css?v=14', 'core.js?v=14', 'flights.js?v=14', 'tickets.js?v=14', 'scan.js?v=14', 'update.js?v=14', 'saved.js?v=14', 'gsync.js?v=14', 'app.js?v=14', 'manifest.webmanifest',
+  './', 'index.html', 'style.css?v=15', 'core.js?v=15', 'flights.js?v=15', 'tickets.js?v=15', 'scan.js?v=15', 'update.js?v=15', 'saved.js?v=15', 'gsync.js?v=15', 'translate.js?v=15', 'app.js?v=15', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png',
