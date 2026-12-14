@@ -17,7 +17,7 @@
 <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <header class="navbar" id="navbar">
@@ -65,11 +65,13 @@
 <div id="hud" class="hud" hidden role="status" aria-live="polite"></div>
 <input type="file" id="import-file" accept="application/json,.json" hidden>
 <input type="file" id="ticket-file" accept="image/*,application/pdf,.pdf" hidden>
+<input type="file" id="flight-file" accept="image/*,application/pdf,.pdf" hidden>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="core.js"></script>
-<script src="flights.js"></script>
-<script src="tickets.js"></script>
-<script src="app.js"></script>
+<script src="core.js?v=8"></script>
+<script src="flights.js?v=8"></script>
+<script src="tickets.js?v=8"></script>
+<script src="scan.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

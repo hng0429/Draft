@@ -90,6 +90,9 @@ const P = {
   'ticket.fill': '<path d="M3 9.2V7.5A1.5 1.5 0 0 1 4.5 6h15A1.5 1.5 0 0 1 21 7.5v1.7a2.8 2.8 0 0 0 0 5.6v1.7a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5v-1.7a2.8 2.8 0 0 0 0-5.6z" fill="currentColor"/>',
   car: '<path d="M4 15.5v-3.3L6.1 7.6A2 2 0 0 1 7.9 6.4h8.2a2 2 0 0 1 1.8 1.2l2.1 4.6v3.3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4.4 12.2h15.2M6.5 16.5v2M17.5 16.5v2M7 14h1.5M15.5 14H17"/>',
   doc: '<path d="M6.5 3.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M13.5 3.5v4h4"/>',
+  'doc.viewfinder': '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8.5 9.5h7M8.5 12h7M8.5 14.5h4.5"/>',
+  photo: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 4.6-4.6 3 3 3.2-3.6 5.2 5.2"/>',
+  circle: '<circle cx="12" cy="12" r="9"/>',
   qrcode: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 19.8v.2M19.8 14h.2"/>',
   'exclamation.triangle': '<path d="M12 4.2 2.8 19.5h18.4z"/><path d="M12 10v4.3M12 17.1v.1"/>',
   'arrow.up.right': '<path d="M7 17 17 7M9 7h8v8"/>',
@@ -487,6 +490,7 @@ function addMenu(anchor) {
   showMenu(anchor, [[
     { label: '일정 추가', icon: 'calendar.plus', run: () => editItem(null) },
     { label: '항공편 추가', icon: 'airplane', run: () => editFlight(null) },
+    { label: '항공권으로 추가', sub: '사진 · 캡처 · PDF · 예약 메일', icon: 'doc.viewfinder', run: scanFlight },
     { label: '티켓 추가', sub: 'QR 이미지 · PDF', icon: 'ticket', run: () => addTicket() },
   ]]);
 }
@@ -1158,12 +1162,13 @@ const segHTML = (opts, v) => {
 };
 const iata = (v) => { const s = String(v || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(s) ? s : ''; };
 
-function editFlight(item, preset = {}) {
+// opts.flight: 항공권에서 읽은 값(확인용으로 미리 채움) · opts.prep: 함께 보관할 항공권 파일
+function editFlight(item, preset = {}, opts = {}) {
   const t = trip();
   if (!t) return;
   const isNew = !item;
   const days = tripDays(t);
-  const f0 = item ? { ...item.flight } : { no: '', from: 'ICN', to: '', arr: '', arrDate: '', term: '', arrTerm: '', gate: '', gateAt: 0, status: '', seat: '', pnr: '' };
+  const f0 = item ? { ...item.flight } : { no: '', from: 'ICN', to: '', arr: '', arrDate: '', term: '', arrTerm: '', gate: '', gateAt: 0, status: '', seat: '', pnr: '', ...(opts.flight || {}) };
   const d = { date: item ? item.date : (days.includes(ui.day) ? ui.day : days[0]), time: item ? item.time : '', memo: item ? item.memo : '', ...preset };
   const shift0 = f0.arrDate ? Math.round((parseDate(f0.arrDate) - parseDate(d.date)) / 86400000) : 0;
   const dateOpts = days.map((x, i) => `<option value="${x}" ${x === d.date ? 'selected' : ''}>Day ${i + 1} · ${fmtDate(x)}</option>`).join('')
@@ -1179,6 +1184,8 @@ function editFlight(item, preset = {}) {
     right: `<button class="nav-btn strong" id="f-save" ${parseFlightNo(f0.no) ? '' : 'disabled'}>${isNew ? '추가' : '완료'}</button>`,
     large: true,
     body: `
+      ${isNew && opts.flight ? `<p class="scan-note">${icon('doc.viewfinder')}<span>항공권에서 읽은 내용이에요. 맞는지 확인하고 추가해 주세요.${opts.prep ? ' 항공권 파일은 이 항공편의 티켓으로 함께 보관돼요.' : ''}</span></p>` : ''}
+      ${isNew && !opts.flight ? `<div class="list"><button class="row tint" data-a="scan">${icon('doc.viewfinder', 'lead')}<span class="c"><span>항공권 사진·PDF로 채우기</span><small>e티켓·탑승권 캡처, 예약 확인 메일</small></span></button></div>` : ''}
       <div class="list"><div class="row field"><input id="f-no" class="upper" value="${esc(f0.no)}" placeholder="편명 (예: KE703, 7C1101)" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="편명"></div></div>
       <p class="section-foot" id="f-air"></p>
       <div class="list">
@@ -1233,8 +1240,10 @@ function editFlight(item, preset = {}) {
         seg.style.setProperty('--i', [...seg.children].indexOf(b));
         [...seg.children].forEach((x) => x.setAttribute('aria-checked', String(x === b)));
       });
-      if (isNew) setTimeout(() => noEl.focus(), 350);
-      $('#f-save').onclick = () => {
+      if (isNew && !opts.flight) setTimeout(() => noEl.focus(), 350);
+      const sc = $('#sheet-body [data-a="scan"]');
+      if (sc) sc.onclick = scanFlight;
+      $('#f-save').onclick = async () => {
         const p = parseFlightNo(noEl.value);
         if (!p) return;
         const from = iata(fromEl.value), to = iata(toEl.value);
@@ -1253,16 +1262,225 @@ function editFlight(item, preset = {}) {
         });
         f.gateAt = !gate ? 0 : gate !== f0.gate ? Date.now() : f0.gateAt;
         const data = { date, time: $('#f-dep').value, title: flightTitle(f), memo: $('#f-memo').value.trim(), place: flightPlace(f), flight: f };
-        if (isNew) t.items.push({ id: uid(), done: false, ...data });
+        const id = isNew ? uid() : item.id;
+        if (isNew) t.items.push({ id, done: false, ...data });
         else Object.assign(item, data);
         ui.day = date;
         save(); closeSheet();
+        let kept = true;
+        if (isNew && opts.prep) kept = await TK.save(opts.prep, { tripId: t.id, itemId: id, name: `${f.no} ${opts.kind || '항공권'}` }).then(() => true, () => false);
         if (ui.tab !== 'plan') switchTab('plan'); else renderPlan();
-        toast(isNew ? '항공편을 추가했어요' : '저장했어요');
+        toast(!kept ? '항공편은 추가했지만 항공권 파일은 저장하지 못했어요' : isNew ? '항공편을 추가했어요' : '저장했어요', kept ? 'ok' : 'err');
       };
       if (!isNew) $('#f-del').onclick = () => deleteItem(item, '이 항공편을 삭제할까요?', '항공편 삭제');
     },
   });
+}
+
+/* ---------- 항공권으로 추가: 사진·캡처·PDF·예약 메일에서 항공편 읽기 ----------
+   탑승권 바코드 + 글자 인식은 모두 기기 안에서(scan.js). 찾은 항공편을 고르고 한 번에 추가하거나, 눌러서 확인·수정 후 추가 */
+let scanCtx = null;
+function scanFlight() {
+  const t = trip();
+  if (!t) { toast('먼저 여행을 만들어 주세요', 'err'); return; }
+  const st = { tripId: t.id, ref: t.start || isoDate(new Date()), mode: 'idle', prep: null, flights: [], on: [], keep: true, how: '', step: '', pct: null, url: '', text: '' };
+  scanCtx = st;
+  openSheet({
+    title: '항공권으로 추가',
+    left: cancelBtn(),
+    right: '<button class="nav-btn strong" id="s-save" disabled>추가</button>',
+    large: true,
+    body: '<div id="s-body"></div>',
+    onMount: () => {
+      st.tok = sheetToken;
+      renderScan(st);
+      const body = $('#s-body');
+      body.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-a]');
+        if (!b || b.disabled) return;
+        const k = +(b.closest('[data-k]') || {}).dataset?.k;
+        switch (b.dataset.a) {
+          case 'pick': $('#flight-file').click(); break;
+          case 'paste': st.run = (st.run || 0) + 1; st.mode = 'text'; st.flights = []; st.on = []; st.prep = null; renderScan(st); setTimeout(() => $('#s-text') && $('#s-text').focus(), 50); break;
+          case 'toggle': st.on[k] = !st.on[k]; haptic(); renderScanResults(st); break;
+          case 'edit': {
+            const f = st.flights[k];
+            const t2 = trip();
+            const days = t2 ? tripDays(t2) : [];
+            const date = f.date || (days.includes(ui.day) ? ui.day : days[0]);
+            editFlight(null, { date, time: f.dep || '' }, {
+              flight: { no: f.no, from: f.from || (f.to === 'ICN' ? '' : 'ICN'), to: f.to, arr: f.arr, arrDate: f.arrDate, term: f.term, gate: f.gate, seat: f.seat, pnr: f.pnr },
+              prep: st.keep && st.flights.length === 1 ? st.prep : null, kind: /barcode/.test(st.how) ? '탑승권' : '항공권',
+            });
+            break;
+          }
+          case 'manual': editFlight(null); break;
+          default:
+        }
+      });
+      body.addEventListener('change', (e) => { if (e.target.id === 's-keep') st.keep = e.target.checked; });
+      body.addEventListener('input', (e) => {
+        if (e.target.id !== 's-text') return;
+        st.text = e.target.value;
+        clearTimeout(st.tm);
+        st.tm = setTimeout(() => {
+          st.flights = SCAN.fromText(st.text, st.ref);
+          st.on = st.flights.map((f) => !!(f.from && f.to));
+          st.how = 'text';
+          renderScanResults(st);
+        }, 250);
+      });
+      $('#s-save').onclick = () => addScanned(st);
+    },
+  });
+}
+$('#flight-file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f && scanCtx && scanCtx.tok === sheetToken) runScan(scanCtx, f);
+});
+async function runScan(st, file) {
+  if (st.url) URL.revokeObjectURL(st.url);
+  const isImg = /^image\//.test(file.type) || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(file.name || '');
+  const run = (st.run || 0) + 1;   // 읽는 도중 다른 파일을 고르면 앞의 결과는 버린다
+  const live = () => st.tok === sheetToken && st.run === run;
+  Object.assign(st, { run, mode: 'reading', prep: null, flights: [], on: [], how: '', step: '파일을 여는 중', pct: null, url: isImg ? URL.createObjectURL(file) : '', err: '' });
+  renderScan(st);
+  try {
+    const r = await SCAN.read(file, {
+      ref: st.ref,
+      onStep: (txt, p) => { if (!live()) return; st.step = txt; st.pct = p; scanStep(st); },
+    });
+    if (!live()) return;
+    Object.assign(st, { mode: 'done', prep: r.prep, flights: r.flights, how: r.how, on: r.flights.map((f) => !!(f.from && f.to)) });
+    if (r.flights.length) haptic();
+  } catch (e) {
+    if (!live()) return;
+    Object.assign(st, { mode: 'error', err: (e && e.message) || '파일을 읽지 못했어요' });
+  }
+  renderScan(st);
+}
+function scanStep(st) {
+  const el = $('#s-step');
+  if (!el) return;
+  el.textContent = st.step + (st.pct != null ? ` ${Math.round(st.pct * 100)}%` : '…');
+  const bar = $('#s-bar');
+  if (bar) { bar.hidden = st.pct == null; bar.style.setProperty('--p', `${Math.round((st.pct || 0) * 100)}%`); }
+}
+function renderScan(st) {
+  const el = $('#s-body');
+  if (!el) return;
+  const t = trip();
+  const preview = st.mode === 'reading' || st.mode === 'done' || st.mode === 'error'
+    ? `<div class="scan-prev">
+        ${st.url ? `<img class="th" src="${esc(st.url)}" alt="고른 항공권">` : st.prep && st.prep.thumb ? `<img class="th" src="${esc(st.prep.thumb)}" alt="고른 항공권">` : `<span class="th">${icon('doc')}</span>`}
+        <div class="st">${st.mode === 'reading'
+          ? `<span class="row-ln">${spinner()}<span id="s-step" aria-live="polite"></span></span><span class="bar" id="s-bar" hidden><i></i></span>`
+          : st.mode === 'error' ? `<span class="err">${icon('exclamation.circle')}${esc(st.err)}</span>`
+          : `<b>${st.flights.length ? `항공편 ${st.flights.length}개를 찾았어요` : '항공편을 찾지 못했어요'}</b><span>${esc({ barcode: '탑승권 바코드로 읽었어요', 'barcode+ocr': '탑승권 바코드와 글자로 읽었어요', 'barcode+pdf': '탑승권 바코드와 PDF 글자로 읽었어요', pdf: 'PDF의 글자로 읽었어요', ocr: '사진 속 글자로 읽었어요' }[st.how] || '')}</span>`}
+        </div>
+      </div>` : '';
+  const sources = `<div class="list scan-src">
+      <button class="row" data-a="pick"><span class="sq" style="--c:#0071EC">${icon('photo')}</span><span class="c"><span>${st.mode === 'idle' || st.mode === 'text' ? '사진·캡처·PDF 고르기' : '다른 파일 고르기'}</span><small>e티켓 확인서, 탑승권(바코드), 예약 화면 캡처</small></span>${icon('chevron.right', 'chev')}</button>
+      ${st.mode === 'text' ? '' : `<button class="row" data-a="paste"><span class="sq" style="--c:#5856D6">${icon('doc.on.clipboard')}</span><span class="c"><span>예약 메일·문자 붙여넣기</span><small>복사한 글에서 편명·공항·날짜·시각을 찾아요</small></span>${icon('chevron.right', 'chev')}</button>`}
+    </div>`;
+  const textBox = st.mode === 'text'
+    ? `<div class="list"><div class="row field"><textarea id="s-text" rows="6" placeholder="예약 확인 메일이나 문자의 내용을 붙여넣으세요.&#10;예) KE703 인천(ICN) → 나리타(NRT) 2026.12.14 09:05 11:30" aria-label="예약 내용">${esc(st.text)}</textarea></div></div>` : '';
+  el.innerHTML = `${preview}${textBox}<div id="s-res"></div>
+    ${st.mode === 'idle' ? `<p class="scan-intro">항공권 사진이나 PDF를 고르면 편명·출발/도착 공항·날짜·시각·좌석을 읽어서 일정에 넣어 줘요. 왕복 항공권은 두 편을 한 번에 넣을 수 있어요.</p>` : ''}
+    ${sources}
+    <p class="section-foot">사진과 PDF는 이 기기 안에서만 읽고 어디에도 보내지 않아요. 사진 글자 인식은 처음 한 번 도구(약 8MB)를 내려받아요.</p>`;
+  if (st.mode === 'reading') scanStep(st);
+  renderScanResults(st);
+  if (!t) $('#s-save').disabled = true;
+}
+function renderScanResults(st) {
+  const box = $('#s-res'), t = trip();
+  if (!box || !t) return;
+  const days = tripDays(t);
+  const fallbackDay = days.includes(ui.day) ? ui.day : days[0];
+  let html = '';
+  if (st.flights.length) {
+    const rows = st.flights.map((f, k) => {
+      const ok = !!(f.from && f.to);
+      const on = ok && st.on[k];
+      const date = f.date || fallbackDay;
+      const dup = t.items.find((x) => x.flight && x.flight.no === f.no && x.date === date);
+      const shift = f.arrDate && f.date ? Math.round((parseDate(f.arrDate) - parseDate(f.date)) / 86400000) : 0;
+      const when = [f.date ? fmtDate(f.date) : '', f.dep ? `${f.dep}${f.arr ? ` → ${f.arr}${shift > 0 ? ` (+${shift})` : ''}` : ''}` : ''].filter(Boolean).join(' · ');
+      const extra = [f.seat ? `좌석 ${f.seat}` : '', f.gate ? `게이트 ${f.gate}` : '', f.pnr ? `예약 ${f.pnr}` : ''].filter(Boolean).join(' · ');
+      const warn = [];
+      if (!ok) warn.push('공항을 읽지 못했어요 · 눌러서 입력');
+      else if (!airport(f.from) || !airport(f.to)) warn.push('지도에 없는 공항 코드예요 · 맞는지 확인');
+      if (!f.date) warn.push(`날짜를 읽지 못해 ${fmtDate(date)}로 넣어요`);
+      else if (!days.includes(f.date)) warn.push('여행 기간 밖의 날짜예요');
+      if (!f.dep) warn.push('출발 시각이 없어요 · 나중에 게이트 확인에서 채울 수 있어요');
+      return `<div class="row scan-f${on ? ' on' : ''}" data-k="${k}">
+        <button class="ck" data-a="toggle" role="checkbox" aria-checked="${on}" ${ok ? '' : 'disabled'} aria-label="${esc(f.no)} 추가">${icon(on ? 'checkmark.circle.fill' : 'circle')}</button>
+        <button class="c" data-a="edit">
+          <span class="t">${esc(f.no)} · ${esc(f.from ? apName(f.from) : '?')} → ${esc(f.to ? apName(f.to) : '?')}</span>
+          ${when ? `<small>${esc(when)}</small>` : ''}${extra ? `<small>${esc(extra)}</small>` : ''}
+          ${dup ? `<small class="note">${icon('arrow.uturn')}이미 있는 항공편이라 읽은 정보로 채워요</small>` : ''}
+          ${warn.map((w) => `<small class="warn">${icon('exclamation.triangle')}${esc(w)}</small>`).join('')}
+        </button>
+        ${icon('chevron.right', 'chev')}
+      </div>`;
+    }).join('');
+    html = `<div class="section-head">찾은 항공편 · 눌러서 확인·수정</div><div class="list">${rows}</div>
+      ${st.prep ? `<div class="list"><label class="row kv"><span>이 파일을 티켓으로 보관</span><span class="switch"><input type="checkbox" id="s-keep" ${st.keep ? 'checked' : ''}><i aria-hidden="true"></i></span></label></div>
+      <p class="section-foot">티켓 탭과 항공편 일정에서 바로 열 수 있어요${st.flights.length > 1 ? ' (첫 항공편에 연결)' : ''}.</p>` : ''}`;
+  } else if (st.mode === 'done' || (st.mode === 'text' && st.text.trim())) {
+    html = `<div class="scan-empty">${icon('exclamation.circle')}<span>${st.mode === 'text' ? '붙여넣은 글에서 편명(예: KE703)을 찾지 못했어요.' : '편명(예: KE703)이 또렷하게 보이는 캡처나 PDF로 다시 해 보세요. 탑승권은 바코드가 화면에 다 나오게 찍으면 더 잘 읽혀요.'}</span></div>
+      <div class="list"><button class="row tint" data-a="manual">${icon('airplane', 'lead')}직접 입력하기</button></div>`;
+  }
+  box.innerHTML = html;
+  const n = st.flights.filter((f, k) => st.on[k] && f.from && f.to).length;
+  const sv = $('#s-save');
+  if (sv) { sv.disabled = !n; sv.textContent = n > 1 ? `${n}개 추가` : '추가'; }
+}
+// 고른 항공편 추가 (같은 편명·날짜가 있으면 그 일정을 읽은 값으로 채운다) + 파일은 첫 항공편의 티켓으로
+async function addScanned(st) {
+  const t = state.trips.find((x) => x.id === st.tripId);
+  if (!t) return;
+  const days = tripDays(t);
+  const fallbackDay = days.includes(ui.day) ? ui.day : days[0];
+  const chosen = st.flights.filter((f, k) => st.on[k] && f.from && f.to);
+  if (!chosen.length) return;
+  $('#s-save').disabled = true;
+  const ids = [];
+  let added = 0, updated = 0;
+  chosen.forEach((sf) => {
+    const date = sf.date || fallbackDay;
+    const f = normFlight({ no: sf.no, from: sf.from, to: sf.to, arr: sf.arr, arrDate: sf.arrDate, term: sf.term, gate: sf.gate, seat: sf.seat, pnr: sf.pnr });
+    if (!f) return;
+    const dup = t.items.find((x) => x.flight && x.flight.no === f.no && x.date === date);
+    if (dup) {
+      const g = dup.flight;
+      if (f.gate && f.gate !== g.gate) g.gateAt = Date.now();
+      Object.assign(g, { from: f.from, to: f.to, arr: f.arr || g.arr, arrDate: f.arr ? f.arrDate : g.arrDate,
+        term: f.term || g.term, gate: f.gate || g.gate, seat: f.seat || g.seat, pnr: f.pnr || g.pnr });
+      if (sf.dep) dup.time = sf.dep;
+      dup.title = flightTitle(g); dup.place = flightPlace(g);
+      ids.push(dup.id); updated++;
+    } else {
+      f.gateAt = f.gate ? Date.now() : 0;
+      const it = { id: uid(), done: false, date, time: sf.dep || '', title: flightTitle(f), memo: '', place: flightPlace(f), flight: f };
+      t.items.push(it); ids.push(it.id); added++;
+    }
+  });
+  save();
+  let kept = true;
+  if (st.keep && st.prep && ids.length) {
+    const kind = /barcode/.test(st.how) ? '탑승권' : '항공권';
+    const name = chosen.length > 1 ? `${kind} (${chosen.map((f) => f.no).join(' · ')})` : `${chosen[0].no} ${kind}`;
+    kept = await TK.save(st.prep, { tripId: t.id, itemId: ids[0], name }).then(() => true, () => false);
+  }
+  ui.day = chosen[0].date || fallbackDay;
+  scanCtx = null;
+  closeSheet();
+  if (ui.tab !== 'plan') switchTab('plan'); else renderPlan();
+  const msg = [added ? `항공편 ${added}개를 추가했어요` : '', updated ? `${added ? '' : '항공편 '}${updated}개를 업데이트했어요` : ''].filter(Boolean).join(' · ');
+  toast(kept ? msg : `${msg} · 파일은 저장하지 못했어요`, kept ? 'ok' : 'err');
 }
 
 // 게이트·시각 확인: 공식/검색 링크 · Claude 조회 · 직접 입력
@@ -2396,7 +2614,7 @@ function about() {
         ${row('map', '#34C759', '지도 · 번호', '일정 목록의 번호가 곧 방문 순서예요. 지도의 핀 번호, 아래 카드 번호와 같아요. 카드를 넘기면 그 핀이 강조되고, 다음 장소까지 거리·도보 시간을 보여 줘요. 날짜 메뉴에서 ‘전체 일정’을 고르면 모든 날을 색으로 나눠 보여 줘요.')}
         ${row('route', '#0062CE', '동선 추천', '가고 싶은 장소만 넣어 두면 이동 거리가 가장 짧은 순서를 찾아 일정 순서를 맞춰 줘요. 시간을 정한 일정은 그대로 두고, 바꾼 뒤에도 되돌릴 수 있어요. 거리는 직선 기준이에요.')}
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
-        ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가. 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
+        ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
         ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 티켓 탭에서는 날짜별·시간순으로 모아 보여 주고, 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
       <div class="section-head">앱처럼 쓰기</div>

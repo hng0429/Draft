@@ -110,6 +110,35 @@ const TK = (() => {
     return { pages, total, thumb };
   }
 
+  // PDF 안의 글자(앞 몇 쪽). 줄 바꿈은 글자의 세로 위치로 되살린다 — 항공권 PDF는 사진 글자 인식 없이 정확히 읽힌다
+  async function pdfText(buf, maxPages = 3) {
+    const lib = await loadPdfjs();
+    const task = lib.getDocument({ data: new Uint8Array(buf.slice(0)), cMapUrl: vendor('cmaps/'), cMapPacked: true,
+      standardFontDataUrl: vendor('standard_fonts/'), wasmUrl: vendor('wasm/'), iccUrl: vendor('iccs/'), isEvalSupported: false, enableXfa: false });
+    try {
+      const doc = await task.promise;
+      const out = [];
+      for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
+        const tc = await (await doc.getPage(i)).getTextContent();
+        // 글자 조각 사이가 띄어져 있을 때만 공백 — 'E' '' 'TICKET' 같은 조각이 한 단어로 붙도록
+        let y = null, end = null, line = '';
+        tc.items.forEach((it) => {
+          if (typeof it.str !== 'string') return;
+          const x = it.transform[4], yy = Math.round(it.transform[5]), size = Math.abs(it.transform[0]) || 10;
+          if (y !== null && Math.abs(yy - y) > 2) { out.push(line); line = ''; end = null; }
+          if (it.str.trim()) {
+            if (line && (end === null || x - end > size * 0.2) && !line.endsWith(' ')) line += ' ';
+            line += it.str.trim();
+          } else if (it.str && line && !line.endsWith(' ')) line += ' ';
+          end = x + (it.width || 0);
+          if (it.hasEOL) { out.push(line); line = ''; y = null; end = null; } else y = yy;
+        });
+        if (line) out.push(line);
+      }
+      return out.join('\n');
+    } finally { task.destroy().catch(() => {}); }
+  }
+
   /* ---------- 공개 API ---------- */
   const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
   const baseName = (n) => String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60);
@@ -246,6 +275,6 @@ const TK = (() => {
     forTrip: (tripId) => meta.filter((x) => x.tripId === tripId),
     forItem: (itemId) => meta.filter((x) => x.itemId === itemId),
     get: (id) => meta.find((x) => x.id === id) || null,
-    prepare, save, pages, file, update, remove, removeTrip, unlinkItem, exportAll, importAll,
+    prepare, save, pages, file, update, remove, removeTrip, unlinkItem, exportAll, importAll, pdfText,
   };
 })();

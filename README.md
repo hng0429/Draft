@@ -86,6 +86,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - 🗺 지도에서 추천 장소(주변 음식점 등)도 함께 보기
 - 🤖 Claude 연동: 앱에서 **Claude로 일정 만들기** → Claude가 짠 일정의 JSON 코드 블록을 **Claude 일정 붙여넣기**로 가져오기 (장소 좌표 자동 검색)
 - 🔗 링크 공유: `#import=` 링크를 열면 상대방 앱에 일정이 바로 추가됨
+- 📷 **항공권으로 추가**: e티켓 확인서·탑승권 캡처나 사진, 예약 확인 PDF를 고르면 편명·출발/도착 공항·날짜·시각·좌석·게이트·예약번호를 읽어 항공편으로 넣어 줌. 왕복이면 두 편을 한 번에, 이미 있는 편이면 읽은 값으로 채움. 고른 파일은 그 항공편의 티켓으로 함께 보관. 예약 메일·문자 내용을 붙여넣어도 됨. 탑승권 바코드(IATA BCBP)는 zxing-wasm, 사진 글자는 Tesseract.js(한국어+영어)로 **모두 기기 안에서** 읽고 서버로 보내지 않음 (도구는 처음 쓸 때 약 8MB를 한 번 내려받음)
 - ✈️ 항공편: 편명·출발/도착 공항(IATA)·시각을 등록하면 비행 시간(시간대 반영)과 다음 날 도착(+1)을 계산하고, 도착일에도 ‘도착’ 줄을 보여 줌
 - 🅿️ 인천공항 터미널과 주차대행: 운항 항공사로 T1/T2를 자동 판단하고(직접 변경 가능), 해당 터미널의 **공식 주차대행 예약 페이지**와 접수 장소, ‘출발 3시간 전’ 안내를 표시. 귀국편이 다른 터미널에 도착하면 경고
 - 🚪 게이트: 출발 전날·당일 일정 맨 위에 출발 카드. **게이트 확인**에서 인천공항 출발 현황·Google·네이버·FlightAware를 바로 열거나, **Claude에서 조회** → 답변을 붙여넣으면 시각·터미널·게이트가 자동 반영
@@ -100,6 +101,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - **게이트 자동 조회를 하지 않는 이유**: 인천공항 운항 정보 API(공공데이터포털)는 인증키가 필요하고 브라우저에서 직접 부를 수 없어(CORS), 서버 없이 GitHub Pages에서만 도는 이 앱에서는 ‘공식 페이지 열기 + Claude 조회 결과 붙여넣기 + 직접 입력’으로 처리합니다. 완전 자동이 필요하면 키를 숨겨 둘 작은 프록시 서버(예: Cloudflare Workers)를 추가해야 합니다.
 - 공항 좌표·시간대: [mwgg/Airports](https://github.com/mwgg/Airports) (MIT)에서 188개 공항만 추려 `docs/flights.js`에 넣었습니다.
 - PDF 변환: [pdf.js](https://github.com/mozilla/pdf.js) `pdfjs-dist@6.5.438` (Apache-2.0)을 `docs/vendor/pdfjs/`에 넣고, PDF 티켓을 추가할 때만 불러옵니다 (`SOURCE.md` 참고).
+- 항공권 읽기: [Tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0 · tesseract.js-core 7.0.0 (Apache-2.0)과 한국어·영어 학습 데이터(`4.0.0_best_int`)를 `docs/vendor/tesseract/`에, [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9 (MIT, zxing-cpp Apache-2.0)를 `docs/vendor/zxing/`에 넣었습니다. 항공권으로 추가할 때만 불러옵니다 (각 폴더의 `SOURCE.md`). 읽은 글자에서 항공편을 찾는 규칙은 `docs/flights.js`의 `scanFlightsText`·`parseBCBP`에 있습니다.
 
 ### 디자인: Apple 디자인 규칙 + Liquid Glass
 이 저장소에는 Claude Code 프로젝트 스킬 세 개가 들어 있어, 이 폴더에서 Claude Code를 쓰면 자동으로 로드됩니다.
@@ -114,7 +116,7 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - **Liquid Glass**: [dashersw/liquid-glass-js](https://github.com/dashersw/liquid-glass-js)(MIT)의 셰이더 구성(그라디언트 틴트·림 라이트·가장자리 굴절광·캡슐 모양)을 실시간 CSS `backdrop-filter`로 옮겨, 탭 바·바 버튼·메뉴·액션 시트·알림·지도 컨트롤에만 썼습니다. 라이브러리 자체는 페이지를 한 번 캡처해 비추는 방식이라 내용이 계속 바뀌는 이 앱에는 넣지 않았습니다. 이유와 대응표: [`references/liquid-glass-js.md`](.claude/skills/apple-hig-web/references/liquid-glass-js.md).
 - 접근성: 모든 글자 4.5:1 이상, Dynamic Type, 다크 모드, 동작 줄이기(크로스페이드), 투명도 줄이기(불투명 재질), 대비 증가를 지원합니다.
 
-파일 구성: `docs/core.js`(데이터·검색·가져오기·동선 최적화 로직), `docs/flights.js`(공항·항공사·터미널·주차대행·운항 정보), `docs/tickets.js`(티켓 보관 IndexedDB·PDF 변환), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
+파일 구성: `docs/core.js`(데이터·검색·가져오기·동선 최적화 로직), `docs/flights.js`(공항·항공사·터미널·주차대행·운항 정보·항공권 글자/바코드 해석), `docs/scan.js`(항공권 이미지·PDF 읽기), `docs/tickets.js`(티켓 보관 IndexedDB·PDF 변환), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
 
 ## 배포 (GitHub Pages)
 1. GitHub 저장소 → **Settings → Pages**

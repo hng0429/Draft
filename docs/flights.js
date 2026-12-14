@@ -253,3 +253,268 @@ function upcomingFlights(t, days = 1) {
 function returnToICN(t, it) {
   return t.items.filter((x) => x.flight && x.flight.to === 'ICN' && x !== it && sortItems(it, x) < 0).sort(sortItems)[0] || null;
 }
+
+/* ---------- 항공권 읽기: 탑승권 바코드(BCBP) · 글자(사진 OCR · PDF · 붙여넣은 메일)에서 항공편 찾기 ----------
+   결과: [{ no, from, to, date, dep, arr, arrDate, seat, pnr, gate, term, src }] — 모르는 값은 빈 문자열 */
+const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+const ymd = (y, m, d) => { const dt = new Date(y, m - 1, d); return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d ? isoDate(dt) : ''; };
+// 연도가 없는 날짜(14DEC, 12월 14일, 바코드의 '1년 중 며칠째')는 기준일(여행 시작일)에 가장 가까운 해로
+function nearDate(make, ref) {
+  const r = parseDate(isDate(ref) ? ref : isoDate(new Date()));
+  let best = '', bd = Infinity;
+  for (const y of [r.getFullYear() - 1, r.getFullYear(), r.getFullYear() + 1]) {
+    const s = make(y);
+    if (!s) continue;
+    const diff = Math.abs(parseDate(s) - r);
+    if (diff < bd) { bd = diff; best = s; }
+  }
+  return best;
+}
+const julianDate = (n, ref) => nearDate((y) => { const d = new Date(y, 0, n); return d.getFullYear() === y ? isoDate(d) : ''; }, ref);
+
+// IATA 탑승권 바코드(BCBP, Resolution 792). 예: 'M1HONG/GILDONG       EABC123 ICNNRTKE 0703 348Y034A0012 100'
+// 이름 · 예약번호 · 출발 · 도착 · 항공사 · 편명 · 날짜(1년 중 며칠째) · 좌석이 들어 있다 (시각은 없다)
+function parseBCBP(raw, ref) {
+  const s = String(raw || '');
+  const m = s.match(/^M([1-4])/);
+  if (!m || s.length < 58) return [];
+  const out = [];
+  let pos = 23;
+  for (let i = 0; i < +m[1] && pos + 35 <= s.length; i++) {
+    const L = s.slice(pos, pos + 35);
+    pos += 35;
+    const vl = parseInt(s.slice(pos, pos + 2), 16);
+    pos += 2 + (vl > 0 ? vl : 0);
+    const from = L.slice(7, 10), to = L.slice(10, 13);
+    const p = parseFlightNo(L.slice(13, 16).trim() + L.slice(16, 21).trim());
+    if (!p || !isCode(from) || !isCode(to)) continue;
+    const jd = +L.slice(21, 24);
+    out.push({ no: p.no, from, to, date: jd >= 1 && jd <= 366 ? julianDate(jd, ref) : '', dep: '', arr: '', arrDate: '',
+      seat: L.slice(25, 29).trim().replace(/^0+(?=\d)/, ''), pnr: L.slice(0, 7).trim(), gate: '', term: '', src: 'barcode' });
+  }
+  return out;
+}
+
+// 흔한 영어 단어와 같은 공항 코드: 괄호·화살표 옆처럼 공항 코드다운 자리에 있을 때만 인정
+const AP_WORDS = new Set(['BUD', 'CAN', 'DAD', 'DEL', 'GUM', 'HAN', 'MAD', 'PEN', 'SEA', 'SHE', 'SIN', 'TOY', 'ZAG']);
+// 한국어 공항 이름 → 코드 (여러 공항에 겹치는 말(도쿄·오사카)은 빼고, '제주항공'처럼 항공사 이름 안의 말도 빼고)
+let apKoCache = null;
+function apKoNames() {
+  if (apKoCache) return apKoCache;
+  const cnt = {}, map = [];
+  Object.entries(AIRPORTS).forEach(([, [n]]) => n.split(' ').forEach((w) => { cnt[w] = (cnt[w] || 0) + 1; }));
+  Object.entries(AIRPORTS).forEach(([code, [n]]) => {
+    const words = n.split(' ');
+    if (words.length > 1) map.push([n.replace(/ /g, ''), code]);
+    words.forEach((w) => { if (w.length >= 2 && cnt[w] === 1) map.push([w, code]); });
+  });
+  apKoCache = map.sort((a, b) => b[0].length - a[0].length);
+  return apKoCache;
+}
+
+const KW = {
+  skipDate: /(발행|발권|예약\s*일|구매|결제|생년|만료|유효|ISSUE|BOOKING\s*DATE|BOOKED|PAYMENT|BIRTH|EXPIR|VALID|PRINT)[^\n]{0,14}$/,
+  board: /(탑승\s*(시작|시간|시각|마감)?|BOARDING|BOARD|GATE\s*CLOS\w*|마감|체크인|CHECK-?IN)\s*[:：]?\s*$/,
+  dep: /(출발|DEPARTURE|DEPARTS?|DEP|STD|ETD|TAKE-?OFF)\s*(시간|시각|TIME)?\s*[:：]?\s*$/,
+  arr: /(도착|ARRIVAL|ARRIVES?|ARR|STA|ETA|LANDING)\s*(시간|시각|TIME)?\s*[:：]?\s*$/,
+  dur: /(비행\s*시간|소요|DURATION|FLYING\s*TIME|TRAVEL\s*TIME|FLIGHT\s*TIME)\s*[:：]?\s*$/,
+};
+// 탑승권처럼 '이름표 줄' 아래에 값만 나란히 있는 칸: 'GATE  TERMINAL' / '23  2' → 'GATE 23', 'TERMINAL 2' 줄을 덧붙인다
+const CELL_LABEL = /^(BOARDING(\s?TIME)?|DEPARTS?|DEPARTURE(\s?TIME)?|ARRIVES?|ARRIVAL(\s?TIME)?|GATE|TERMINAL|SEAT|ZONE|GROUP|FLIGHT|DATE|CLASS|SEQ|편명|날짜|좌석|게이트|탑승구|터미널|출발(\s?시간)?|도착(\s?시간)?|탑승(\s?시간)?|클래스|그룹)$/;
+function columnPairs(text) {
+  const ls = text.split('\n');
+  const out = [];
+  ls.forEach((l, i) => {
+    out.push(l);
+    if (!i) return;
+    // 칸 사이는 보통 두 칸 이상 띄어져 있다 (글자 인식). 붙여넣은 글처럼 한 칸이면 낱말 단위로
+    for (const sep of [/\s{2,}/, /\s+/]) {
+      const head = ls[i - 1].trim().split(sep), vals = l.trim().split(sep);
+      if (head.length < 2 || head.length !== vals.length || !head.every((h) => CELL_LABEL.test(h)) || vals.some((v) => CELL_LABEL.test(v))) continue;
+      head.forEach((h, k) => out.push(`${h} ${vals[k]}`));
+      return;
+    }
+  });
+  return out.join('\n');
+}
+
+function scanFlightsText(raw, ref) {
+  const text = columnPairs(String(raw || '').normalize('NFKC').replace(/[\uE000-\uF8FF]/g, ' ').replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, '').toUpperCase().replace(/[\t ]/g, ' '))
+    .replace(/[‐-―−]/g, '-').replace(/[→⇒➔➝►▶➜]|-{1,2}>/g, ' → ').replace(/ +/g, ' ');
+  const lines = [];
+  let off = 0;
+  text.split('\n').forEach((l) => { lines.push({ s: off, e: off + l.length, l }); off += l.length + 1; });
+  const lineOf = (p) => { let lo = 0, hi = lines.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lines[mid].s <= p) lo = mid; else hi = mid - 1; } return lo; };
+  const before = (p, n = 16) => text.slice(Math.max(lines[lineOf(p)].s, p - n), p);
+  const each = (re, fn) => { re.lastIndex = 0; let m; while ((m = re.exec(text))) fn(m); };
+
+  // 편명: 아는 항공사 코드 + 숫자 (사진 글자 인식이 0을 O로 읽는 경우도 고친다)
+  const nos = [];
+  each(/(?<![A-Z0-9])([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?-?\s?([0-9OQDIL]{2,4})(?![A-Z0-9]|\s?[:.]\s?\d)/g, (m) => {
+    if ((m[2].match(/\d/g) || []).length < 2) return;
+    let code = m[1];
+    const known = AIRLINES[code] || /(편명|FLIGHT|FLT|항공편|운항편)\s*(NO\.?)?\s*[:：]?\s*$/.test(before(m.index, 18));
+    if (!known) {
+      // 글자 인식이 'OZ'를 '0Z'로 읽는 경우: 숫자를 닮은 글자로 바꿔 아는 항공사면, 같은 줄에 날짜·시각·공항이 있을 때만 인정
+      const alt = code.replace(/0/g, 'O').replace(/1/g, 'I').replace(/5/g, 'S').replace(/8/g, 'B');
+      const ln = lines[lineOf(m.index)].l;
+      if (!AIRLINES[alt] || !/\d{1,2}\s?:\s?\d{2}|20\d{2}\s*[.\-/년]|\d{1,2}\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)|\([A-Z]{3}\)/.test(ln)) return;
+      code = alt;
+    }
+    const p = parseFlightNo(code + m[2].replace(/[OQD]/g, '0').replace(/[IL]/g, '1'));
+    if (p) nos.push({ p: m.index, e: m.index + m[0].length, no: p.no });
+  });
+  // 공항: 3자리 코드 (ICNNRT 처럼 붙은 것 포함), 없으면 한국어 이름
+  const aps = [];
+  const strong = (s, e) => /[(\[→\-/]\s?$/.test(text.slice(Math.max(0, s - 3), s)) || /^\s?[)\]→\-/]/.test(text.slice(e, e + 3));
+  each(/(?<![A-Z0-9])([A-Z]{3})([A-Z]{3})?(?![A-Z0-9])/g, (m) => {
+    if (/\/\s?$/.test(text.slice(m.index - 2, m.index)) && /^\s?[A-Z]/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 2))) return;   // 이름 HAN/JIWOO
+    if (m[2]) {
+      if (AIRPORTS[m[1]] && AIRPORTS[m[2]]) { aps.push({ p: m.index, code: m[1] }); aps.push({ p: m.index + 3, code: m[2] }); }
+      return;
+    }
+    if (!AIRPORTS[m[1]] || /\s?\/\s?[A-Z]/.test(text.slice(m.index + 3, m.index + 6))) return;
+    if (AP_WORDS.has(m[1]) && !strong(m.index, m.index + 3)) return;
+    aps.push({ p: m.index, code: m[1] });
+  });
+  // '나리타(NRT)' 를 글자 인식이 'LT2|EHNRT)' 처럼 읽어도 괄호 앞 3글자는 공항 코드로
+  each(/([A-Z]{3})\s?\)/g, (m) => {
+    if (AIRPORTS[m[1]] && !aps.some((a) => a.p === m.index)) aps.push({ p: m.index, code: m[1] });
+  });
+  aps.sort((a, b) => a.p - b.p);
+  const apsKo = [];
+  apKoNames().forEach(([name, code]) => {
+    let i = text.indexOf(name);
+    while (i >= 0) {
+      const taken = apsKo.some((a) => i >= a.p && i < a.e);
+      if (!taken && !/^\s?항공/.test(text.slice(i + name.length, i + name.length + 3))) apsKo.push({ p: i, e: i + name.length, code });
+      i = text.indexOf(name, i + name.length);
+    }
+  });
+  apsKo.sort((a, b) => a.p - b.p);
+  // 날짜
+  const dates = [];
+  const addDate = (m, date) => { if (date && !KW.skipDate.test(before(m.index, 24))) dates.push({ p: m.index, e: m.index + m[0].length, date }); };
+  each(/(?<!\d)(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/g, (m) => addDate(m, ymd(+m[1], +m[2], +m[3])));
+  each(/(?<![\d.\-/])(\d{1,2})\s*월\s*(\d{1,2})\s*일/g, (m) => addDate(m, nearDate((y) => ymd(y, +m[1], +m[2]), ref)));
+  each(/(?<![A-Z0-9])(\d{1,2})\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s?(20\d{2}|\d{2}(?![\d:]))?(?![A-Z])/g, (m) => {
+    const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : 0;
+    addDate(m, y ? ymd(y, MONTHS[m[2]], +m[1]) : nearDate((yy) => ymd(yy, MONTHS[m[2]], +m[1]), ref));
+  });
+  each(/(?<![A-Z0-9])(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s(\d{1,2})(?:,?\s(20\d{2}))?(?![\d:])/g, (m) => {
+    addDate(m, m[3] ? ymd(+m[3], MONTHS[m[1]], +m[2]) : nearDate((yy) => ymd(yy, MONTHS[m[1]], +m[2]), ref));
+  });
+  each(/(?<![\d.])(\d{1,2})[./](\d{1,2})\s?\(([월화수목금토일]|MON|TUE|WED|THU|FRI|SAT|SUN)\)/g, (m) => addDate(m, nearDate((y) => ymd(y, +m[1], +m[2]), ref)));
+  dates.sort((a, b) => a.p - b.p);
+  const inDate = (p) => dates.some((d) => p >= d.p && p < d.e);
+  // 시각 (탑승·소요 시간은 빼고, 출발·도착 표시가 있으면 기억)
+  const times = [];
+  const label = (p, e) => {
+    const b = before(p, 22);
+    for (const k of ['dur', 'board', 'dep', 'arr']) if (KW[k].test(b)) return k;
+    const a = text.slice(e, e + 8);   // '08:30 출발' 처럼 뒤에 붙은 표시
+    return /^\s?(출발|DEP)/.test(a) ? 'dep' : /^\s?(도착|ARR)/.test(a) ? 'arr' : /^\s?(탑승|BOARD)/.test(a) ? 'board' : '';
+  };
+  const addTime = (p, e, h, mi) => {
+    if (h > 23 || mi > 59 || inDate(p)) return;
+    if (times.some((t) => p < t.e && e > t.p)) return;
+    times.push({ p, e, t: `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`, k: label(p, e) });
+  };
+  each(/(오전|오후|AM|PM)\s?(\d{1,2})\s?[:시]\s?(\d{2})/g, (m) => { let h = +m[2] % 12; if (m[1] === '오후' || m[1] === 'PM') h += 12; addTime(m.index, m.index + m[0].length, h, +m[3]); });
+  each(/(?<![\d:])(\d{1,2})\s?:\s?(\d{2})(?![\d:])(\s?(AM|PM))?/g, (m) => {
+    let h = +m[1];
+    if (m[4]) { h %= 12; if (m[4] === 'PM') h += 12; }
+    addTime(m.index, m.index + m[0].length, h, +m[2]);
+  });
+  each(/(?<!\d)(\d{1,2})\s?시\s?(\d{1,2})\s?분/g, (m) => addTime(m.index, m.index + m[0].length, +m[1], +m[2]));
+  times.sort((a, b) => a.p - b.p);
+
+  // 편명마다 영역을 정한다: 같은 줄 → 다음 편명 줄 전까지 → (앞쪽) 이전 편명 줄 다음부터
+  const firsts = [];
+  nos.forEach((n) => { if (!firsts.some((f) => f.no === n.no)) firsts.push(n); });
+  const out = [];
+  let layout = '';
+  firsts.forEach((f, i) => {
+    const L = lineOf(f.p);
+    const nextL = firsts[i + 1] ? lineOf(firsts[i + 1].p) : lines.length;
+    const prevL = i ? lineOf(firsts[i - 1].p) : -1;
+    const same = (x) => lineOf(x.p) === L;
+    const after = (x) => { const l = lineOf(x.p); return l > L && l < nextL; };
+    const prior = (x) => { const l = lineOf(x.p); return l < L && l > prevL; };
+    const pick = (list) => [...list.filter(same), ...list.filter(after)];
+    const prev = (list) => list.filter(prior);
+    // 공항: 같은 줄에 두 개면 그대로. 아니면 표의 모양(공항이 편명 줄 위에 있나 아래에 있나)을 첫 편명에서 정해 모든 편명에 같이 쓴다.
+    // 3자리 코드로 먼저 하고, 모자라면 한국어 공항 이름까지 합쳐서
+    const uniq = (xs) => xs.map((a) => a.code).filter((c, k, a) => c !== a[k - 1]);
+    const pairFrom = (list) => {
+      const A = uniq(list.filter(same)), P = uniq(prev(list)), N = uniq(list.filter(after));
+      if (A.length >= 2) return A.slice(0, 2);
+      if (!i && !layout && !A.length) layout = N.length >= 2 ? 'after' : P.length >= 2 ? 'before' : '';
+      if (A.length === 1) return N.length ? [A[0], N[0]] : P.length ? [P[P.length - 1], A[0]] : null;
+      if (layout === 'before' && P.length >= 2) return P.slice(-2);
+      if (N.length >= 2) return N.slice(0, 2);
+      if (P.length >= 2) return P.slice(-2);
+      return null;
+    };
+    const both = [...aps, ...apsKo].sort((a, b) => a.p - b.p);
+    const pair = pairFrom(aps) || pairFrom(both) || [uniq(aps.filter(same))[0] || '', ''];
+    // 날짜: 같은 줄·아래 첫 날짜, 없으면 위쪽 가장 가까운 날짜
+    const dl = pick(dates), dp = prev(dates);
+    const d0 = dl[0] || dp[dp.length - 1];
+    const date = d0 ? d0.date : '';
+    let arrDate = '';
+    const d1 = dl.find((d) => d !== d0 && d.date > date);
+    if (d1 && (parseDate(d1.date) - parseDate(date)) / 86400000 <= 2) arrDate = d1.date;
+    // 시각: 표시(출발·도착) 우선, 없으면 탑승·소요 시간을 뺀 순서대로
+    // 시각이 없는 편명 줄: '0905 1130' 처럼 쌍점 없는 시각 (GDS 여정표, 기호가 빠진 PDF)
+    if (!times.some((t) => lineOf(t.p) === L)) {
+      const ln = lines[L];
+      [...ln.l.matchAll(/(?<![\d:])([01]\d|2[0-3])([0-5]\d)(?![\d:])/g)].forEach((m) => {
+        const p = ln.s + m.index;
+        if (!(p >= f.p && p < f.e) && !inDate(p)) times.push({ p, e: p + 4, t: `${m[1]}:${m[2]}`, k: label(p, p + 4) });
+      });
+      times.sort((a, b) => a.p - b.p);
+    }
+    let tl = pick(times);
+    if (!tl.some((t) => t.k === 'dep' || !t.k)) tl = [...prev(times), ...tl];
+    tl = tl.filter((t) => t.k !== 'board' && t.k !== 'dur');
+    const dep = (tl.find((t) => t.k === 'dep') || tl.find((t) => !t.k) || {}).t || '';
+    const depT = tl.find((t) => t.t === dep);
+    const arr = (tl.find((t) => t.k === 'arr') || tl.find((t) => !t.k && t !== depT && (!depT || t.p > depT.p)) || {}).t || '';
+    // 좌석 · 게이트 · 터미널 · 예약번호
+    const region = text.slice(lines[Math.max(0, prevL + 1)].s, nextL < lines.length ? lines[nextL].s : text.length);
+    const scope = firsts.length === 1 ? text : region;
+    const seat = (scope.match(/(좌석|SEAT)\s*(번호|NO\.?)?\s*[:：]?\s*(\d{1,2}[A-K])(?![A-Z0-9])/) || [])[3] || '';
+    const gate = (scope.match(/(GATE|게이트|탑승구)\s*(번호|NO\.?)?\s*[:：]?\s*([A-Z]?\d{1,3}[A-Z]?)(?![A-Z0-9:])/) || [])[3] || '';
+    const tm = scope.match(/(TERMINAL|터미널)\s*[:：]?\s*T?(\d)(?!\d)|제\s?(\d)\s?(여객\s?)?터미널|(?<![A-Z0-9])T([12])(?![A-Z0-9])/);
+    const term = tm ? `T${tm[2] || tm[3] || tm[5]}` : '';
+    const pnr = (text.match(/(예약\s*번호|예약\s*코드|PNR|BOOKING\s*(REFERENCE|REF|CODE|NO\.?|NUMBER)|RESERVATION\s*(CODE|NO\.?|NUMBER)|CONFIRMATION\s*(CODE|NO\.?|NUMBER)?)(?![A-Z])\s*[:：#]?\s*([A-Z0-9]{6})(?![A-Z0-9])/) || [])[5] || '';
+    const fl = { no: f.no, from: pair[0], to: pair[1], date, dep, arr, arrDate, seat, pnr, gate, term, src: 'text' };
+    if (!fl.arrDate && fl.date && fl.dep && fl.arr) fl.arrDate = overnight(fl);
+    out.push(fl);
+  });
+  return out.filter((x) => x.from || x.to || x.date || x.dep);
+}
+// 도착 시각이 (시간대를 따져서) 출발보다 이르면 다음 날 도착
+function overnight(f) {
+  const a = airport(f.from), b = airport(f.to);
+  if (!a || !b) return f.arr < f.dep ? addDays(f.date, 1) : '';
+  try {
+    const m = (zonedUtc(f.date, f.arr, b.tz) - zonedUtc(f.date, f.dep, a.tz)) / 60000;
+    return m <= 0 && m + 1440 < 22 * 60 ? addDays(f.date, 1) : '';
+  } catch { return ''; }
+}
+// 바코드와 글자에서 찾은 것을 합친다: 편명·노선·날짜·좌석은 바코드, 시각·게이트·터미널은 글자
+function mergeScans(bar, txt) {
+  const out = bar.map((b) => {
+    const t = txt.find((x) => x.no === b.no) || (bar.length === 1 && txt.length === 1 ? txt[0] : null);
+    if (!t) return b;
+    const f = { ...b, dep: t.dep, arr: t.arr, gate: t.gate, term: t.term, arrDate: t.date === b.date ? t.arrDate : '' };
+    if (!f.arrDate && f.date && f.dep && f.arr) f.arrDate = overnight(f);
+    return f;
+  });
+  txt.forEach((t) => { if (!out.some((o) => o.no === t.no)) out.push(t); });
+  const seen = new Set();
+  return out.filter((f) => { const k = f.no + f.date; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => (a.date || '9') .localeCompare(b.date || '9') || (a.dep || '99').localeCompare(b.dep || '99'));
+}
