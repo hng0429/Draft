@@ -2676,19 +2676,19 @@ function changeText(c) {
 }
 function updatePreview(t, u) {
   const d = UPD.diff(t, u);
-  const sel = { trip: !!d.trip.start, c: d.changed.map(() => true), a: d.added.map(() => true), r: d.removed.map(() => !d.partial) };
+  const sel = { trip: !!d.trip.start, c: d.changed.map(() => true), o: d.order.map(() => true), a: d.added.map(() => true), r: d.removed.map(() => !d.partial) };
   const when = (x) => [fmtDate(x.date), x.time || '시간 미정'].join(' · ');
   const ck = (on, key, i, label) => `<button class="ck" data-k="${key}" data-i="${i}" role="checkbox" aria-checked="${on}" aria-label="${esc(label)}">${icon(on ? 'checkmark.circle.fill' : 'circle')}</button>`;
   const render = () => {
     const box = $('#up-body');
     if (!box) return;
-    const n = (sel.trip ? 1 : 0) + [...sel.c, ...sel.a, ...sel.r].filter(Boolean).length;
-    const total = (d.trip.start ? 1 : 0) + d.changed.length + d.added.length + d.removed.length;
+    const n = (sel.trip ? 1 : 0) + [...sel.c, ...sel.o, ...sel.a, ...sel.r].filter(Boolean).length;
+    const total = (d.trip.start ? 1 : 0) + d.changed.length + d.order.length + d.added.length + d.removed.length;
     let html = '';
     if (!total) {
       html = `<div class="scan-empty">${icon('checkmark.circle')}<span>바뀐 곳이 없어요. 답변의 일정이 지금 일정과 같아요.</span></div>`;
     } else {
-      html += `<p class="hint up-sum">${[d.trip.start ? '여행 기간' : '', d.changed.length ? `바뀐 일정 ${d.changed.length}` : '', d.added.length ? `새 일정 ${d.added.length}` : '', d.removed.length ? `빠지는 일정 ${d.removed.length}` : '', d.same.length ? `그대로 ${d.same.length}` : ''].filter(Boolean).join(' · ')}</p>`;
+      html += `<p class="hint up-sum">${[d.trip.start ? '여행 기간' : '', d.changed.length ? `바뀐 일정 ${d.changed.length}` : '', d.order.length ? `방문 순서 ${d.order.length}일` : '', d.added.length ? `새 일정 ${d.added.length}` : '', d.removed.length ? `빠지는 일정 ${d.removed.length}` : '', d.same.length ? `그대로 ${d.same.length}` : ''].filter(Boolean).join(' · ')}</p>`;
       if (d.trip.start) {
         html += `<div class="section-head">여행 기간</div><div class="list"><div class="row scan-f${sel.trip ? ' on' : ''}">${ck(sel.trip, 'trip', 0, '여행 기간 바꾸기')}
           <span class="c"><span class="t">${esc(fmtRange(t))} → ${esc(fmtRange(d.trip))}</span><small>일정 날짜는 아래 바뀐 일정대로 옮겨져요</small></span></div></div>`;
@@ -2699,6 +2699,8 @@ function updatePreview(t, u) {
           // 이름과 장소가 같은 값으로 바뀌면 한 줄만
           .filter((c) => !(c.k === 'title' && e.c.some((x) => x.k === 'place' && UPD.norm(x.b) === UPD.norm(c.b) && UPD.norm(x.a) === UPD.norm(c.a))))
           .map((c) => `<small class="chg">${esc(changeText(c))}</small>`).join('')}</span></div>`);
+      html += sec('같은 날 방문 순서', d.order, 'o', (x, i) => `<div class="row scan-f${sel.o[i] ? ' on' : ''}">${ck(sel.o[i], 'o', i, `${fmtDate(x.date)} 순서 바꾸기`)}
+        <span class="c"><span class="t">${esc(fmtDate(x.date))}</span><small>지금 ${esc(x.from.join(' → '))}</small><small class="chg">바뀜 ${esc(x.to.join(' → '))}</small></span></div>`);
       html += sec('새 일정', d.added, 'a', (x, i) => `<div class="row scan-f${sel.a[i] ? ' on' : ''}">${ck(sel.a[i], 'a', i, `${x.title} 추가`)}
         <span class="c"><span class="t">${x.flight ? icon('airplane', 'fl') : ''}${esc(x.title)}</span><small>${esc(when(x))}${x.q && !x.flight ? ` · ${esc(x.q.name)}` : ''}</small></span></div>`);
       html += sec('빠지는 일정', d.removed, 'r', (o, i) => {
@@ -2753,13 +2755,16 @@ async function applyUpdate(t, d, sel, onProgress) {
     UPD.applyPair(e.o, e.n, r && r.place);
     if (r && !r.place) { e.o.place = null; e.o.memo = [`📍 ${e.n.q.name}`, e.o.memo].filter(Boolean).join('\n'); }
   });
-  resolved.slice(moved.length).forEach(({ _missed, ref, ...x }) => t.items.push({ id: uid(), done: false, ...x }));
+  const applied = new Map([...d.changed, ...d.same].map((e) => [e.n, e.o]));
+  resolved.slice(moved.length).forEach(({ _missed, ref, ...x }, j) => { const it = { id: uid(), done: false, ...x }; t.items.push(it); applied.set(fresh[j], it); });
   const gone = new Set(d.removed.filter((o, i) => sel.r[i]).map((o) => o.id));
   for (const id of gone) {
     TK.forItem(id).forEach((m) => snap.links.push({ id: m.id, itemId: id }));
     TK.unlinkItem(id).catch(() => {});
   }
   t.items = t.items.filter((x) => !gone.has(x.id));
+  // 같은 날 시간 없는 일정은 답변 순서대로 (순서 바꾸기를 끈 날은 지금 순서 그대로, 새 일정은 그날 끝에)
+  UPD.applyOrder(t, d.answer, applied, new Set(d.order.filter((x, i) => !sel.o[i]).map((x) => x.date)));
   // 일정 날짜가 여행 기간을 벗어나면 기간을 넓힌다 (기간을 따로 고르지 않았을 때)
   const dates = t.items.map((x) => x.date).sort();
   if (dates.length && !(sel.trip && d.trip.start)) {
@@ -2770,8 +2775,8 @@ async function applyUpdate(t, d, sel, onProgress) {
   if (ui.day && ui.day !== 'other' && !tripDays(t).includes(ui.day)) ui.day = null;
   save(); closeSheet(); updDraft = { tripId: t.id, what: '', text: '' };
   if (ui.view === 'trip' && state.cur === t.id) { if (ui.tab !== 'plan') switchTab('plan'); else renderPlan(); renderNav(); } else openTrip(t.id, { animate: false });
-  const nc = d.changed.filter((e, i) => sel.c[i]).length, na = fresh.length, nr = gone.size;
-  toast([`일정을 업데이트했어요`, [nc ? `바뀜 ${nc}` : '', na ? `추가 ${na}` : '', nr ? `삭제 ${nr}` : ''].filter(Boolean).join(' · ')].filter(Boolean).join(' · '));
+  const nc = d.changed.filter((e, i) => sel.c[i]).length, no = sel.o.filter(Boolean).length, na = fresh.length, nr = gone.size;
+  toast([`일정을 업데이트했어요`, [nc ? `바뀜 ${nc}` : '', no ? `순서 ${no}일` : '', na ? `추가 ${na}` : '', nr ? `삭제 ${nr}` : ''].filter(Boolean).join(' · ')].filter(Boolean).join(' · '));
   if (missed) setTimeout(() => toast(`위치를 못 찾은 장소 ${missed}곳은 편집에서 지정해 주세요`, 'err'), 1800);
 }
 function undoUpdate() {
