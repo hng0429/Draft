@@ -256,5 +256,144 @@ const TR = (() => {
     return out;
   }
 
-  return { LANGS, ORDER, defaults, remember, prepare, read, drop, googleUrl, papagoUrl, prompt, aiState, aiTranslate, clean };
+  /* ---------- 메뉴 → 음식 사진 · 이름 · 설명 (위키백과) ----------
+     읽은 줄에서 메뉴 이름(가격·번호·괄호 뺀 것)을 골라 원문 언어 위키백과에서 같은 제목(넘겨주기·간체/번체 포함)을 찾고,
+     없으면 검색해서 이름이 충분히 겹치는 문서만 쓴다. 번역할 언어의 위키백과에서 이름(언어 간 링크)·한 줄 설명을 가져온다.
+     위키백과 API 는 키 없이 브라우저에서 부를 수 있다(origin=*). 메뉴 이름만 보낸다. */
+  const WIKI = { ja: 'ja', 'zh-CN': 'zh', 'zh-TW': 'zh', en: 'en', ko: 'ko' };
+  const VARIANT = { 'zh-CN': 'zh-cn', 'zh-TW': 'zh-tw' };
+  const PRICE_RE = /(?:(?:NT|HK|US|S)?\$|[¥￥€£₩])\s?\d[\d,.]*|\d[\d,.]*\s?(?:円|元|圓|块|塊|원|yen|baht|RMB|THB)/gi;
+  const STOP = /^(メニュー|お?品書き?|おしながき|ドリンク|フード|お?すすめ|本日の.*|菜[单單]|[价價]目表|餐牌|[欢歡]迎光[临臨]|[内內]用外[带帶]|[内內]用|外[带帶]|menu|drinks?|foods?|prices?|specials?|welcome.*|메뉴|차림표)$/i;
+  const NOTE = /(無料|税込|税抜|税別|大盛|おかわり|免[费費]|另加|加收|服[务務][费費]|included|excluded|charge|refill|부가세|무료)/i;
+  const LETTERS = /[぀-ヿ㐀-鿿豈-﫿가-힣]/g;
+  const cjkLike = (s) => /[぀-ヿ㐀-鿿가-힣]/.test(s);
+  function dishName(s) {
+    const t = s.replace(/[（(][^)）]*[)）]?/g, ' ')          // (6個) · 닫는 괄호를 못 읽은 (6個 도
+      .replace(/\d+\s?(?:本|個|枚|杯|皿|人前|串|貫|个|份|只|碗|[盘盤]|粒|片|pcs?|pieces?|g|ml|oz)(?![\p{L}])/giu, ' ')   // 수량
+      .replace(/[※＊*★☆●○◎■□◆◇・·…:：|｜/\\~〜_=+#"'“”‘’「」『』【】[\]<>《》〈〉!！?？]/g, ' ')
+      .replace(/^\s*(?:[A-Za-z]?\d{1,3}[.)．、]|No\.\s*\d+)\s*/i, '')
+      .replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    if (cjkLike(t)) return (t.match(LETTERS) || []).length >= 2 && t.length <= 20 ? t : '';
+    return (t.match(/\p{L}/gu) || []).length >= 3 && t.length <= 40 && t.split(' ').length <= 6 ? t : '';
+  }
+  // 읽은 줄 → { menu: 가격 붙은 줄이 둘 이상(메뉴판), list: [{q, price}] }
+  function dishes(rows) {
+    const all = [];
+    for (const row of rows) {
+      let cur = null;
+      for (const seg of String(row).split(/\s{2,}/)) {
+        const m = seg.match(PRICE_RE);
+        let name = seg.replace(PRICE_RE, ' '), price = m ? m[0].trim() : '';
+        const tail = name.match(/(?:^|\s)(\d{2,5}(?:[.,]\d{1,2})?)\s*$/);   // 단위 없는 가격 (880)
+        if (tail) { price = price || tail[1]; name = name.slice(0, tail.index); }
+        name = dishName(name);
+        if (name) { cur = { q: name, price }; all.push(cur); } else if (price && cur && !cur.price) cur.price = price;
+      }
+    }
+    const priced = all.filter((d) => d.price);
+    const menu = priced.length >= 2;
+    const seen = new Set();
+    const list = (menu ? priced : all).filter((d) => !STOP.test(d.q) && !NOTE.test(d.q) && !seen.has(d.q) && seen.add(d.q)).slice(0, 15);
+    return { menu, list };
+  }
+  async function wapi(lang, params) {
+    const u = `https://${WIKI[lang]}.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', ...params })}`;
+    for (let i = 0; ; i++) {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+      let r;
+      try { r = await fetch(u, { signal: ctl.signal }); } finally { clearTimeout(t); }
+      if (r.status === 429 && i < 3) { await new Promise((res) => setTimeout(res, 1200 * 2 ** i)); continue; }   // 잠시 바쁨: 1.2 · 2.4 · 4.8초 뒤 다시
+      if (r.status === 429) throw Object.assign(new Error('위키백과가 잠시 바빠요. 조금 뒤에 다시 찾아 주세요'), { busy: true });
+      if (!r.ok) throw new Error(`위키백과에서 오류가 났어요 (${r.status})`);
+      return r.json();
+    }
+  }
+  // 넘겨주기·제목 정리·간체/번체 변환을 따라 최종 제목으로
+  function resolver(q) {
+    const m = new Map();
+    ['normalized', 'converted', 'redirects'].forEach((k) => (q[k] || []).forEach((x) => m.set(x.from, x.to)));
+    return (t) => { let s = t; for (let n = 0; m.has(s) && n < 6; n++) s = m.get(s); return s; };
+  }
+  const disambig = (p) => !!(p.pageprops && 'disambiguation' in p.pageprops);
+  // 검색 결과 제목이 메뉴 이름과 충분히 겹치는지 (엉뚱한 문서를 사진으로 보여 주지 않게)
+  function similar(q, t) {
+    const strip = (s) => s.toLowerCase().replace(/\s*[(（][^)）]*[)）]\s*/g, '').replace(/[\s·・\-_]/g, '');
+    const a = strip(q), b = strip(t);
+    if (!a || !b) return false;
+    if (a.includes(b) || b.includes(a)) return b.length >= 2;
+    if (cjkLike(a)) {
+      const A = new Set(a), B = [...new Set(b)], sh = B.filter((c) => A.has(c)).length;
+      return sh >= 2 && sh / B.length >= 0.5;
+    }
+    const wa = q.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length >= 4), wb = new Set(t.toLowerCase().split(/[^\p{L}]+/u));
+    const sh = wa.filter((w) => wb.has(w) || wb.has(w.replace(/e?s$/, ''))).length;
+    return wa.length > 0 && sh >= 1 && sh / wa.length >= 0.5;
+  }
+  // 한 줄 설명: 괄호(원어·발음) 빼고 첫 문장
+  function firstSentence(x) {
+    const s = String(x || '').replace(/\s*[(（][^)）]*[)）]/g, '').replace(/\s+/g, ' ').trim();
+    const m = s.match(/^.+?(?:[.。!?！？](?=\s|$)|다\.)/);
+    const one = (m ? m[0] : s).trim();
+    return one.length > 110 ? `${one.slice(0, 108)}…` : one;
+  }
+  const wurl = (lang, t) => `https://${WIKI[lang]}.wikipedia.org/wiki/${encodeURIComponent(t.replace(/ /g, '_'))}`;
+  const imagesUrl = (q) => `https://www.google.com/search?${new URLSearchParams({ q, udm: '2' })}`;
+  const wcache = new Map();
+  // [{q, price}] → [{q, price, hit: {title, url, name, desc, durl, thumb} | null, retry?}]
+  // 위키백과가 바빠 못 찾은 메뉴는 retry 로 표시하고 기억하지 않는다 (다음에 다시 찾음)
+  async function lookup(list, src, dst) {
+    const sw = WIKI[src], dw = WIKI[dst], same = sw === dw;
+    const key = (q) => `${src}>${dst}>${q}`;
+    const todo = list.filter((d) => !wcache.has(key(d.q)));
+    const now = new Map(), retry = new Set();
+    if (todo.length) {
+      const props = { prop: same ? 'pageimages|pageprops' : 'pageimages|pageprops|langlinks', piprop: 'thumbnail', pithumbsize: '240', pilicense: 'any', ppprop: 'disambiguation', ...(same ? {} : { lllang: dw, lllimit: 'max' }) };
+      const found = new Map();
+      const r = await wapi(src, { titles: todo.map((d) => d.q).join('|'), redirects: '1', ...(sw === 'zh' ? { converttitles: '1' } : {}), ...props });
+      const res = resolver(r.query || {}), pages = new Map((r.query?.pages || []).map((p) => [p.title, p]));
+      for (const d of todo) { const p = pages.get(res(d.q)); if (p && !p.missing && !p.invalid && !disambig(p)) found.set(d.q, p); }
+      const miss = todo.filter((d) => !found.has(d.q));
+      miss.slice(6).forEach((d) => retry.add(d.q));   // 한 번에 6개까지만 검색
+      const look = miss.slice(0, 6);
+      for (let i = 0; i < look.length; i += 2) {
+        await Promise.all(look.slice(i, i + 2).map(async (d) => {
+          try {
+            const s2 = await wapi(src, { generator: 'search', gsrsearch: d.q, gsrlimit: '3', gsrnamespace: '0', ...props });
+            const p = (s2.query?.pages || []).sort((x, y) => (x.index || 0) - (y.index || 0)).find((x) => !disambig(x) && similar(d.q, x.title));
+            if (p) found.set(d.q, p);
+          } catch { retry.add(d.q); }
+        }));
+      }
+      const dstTitle = new Map();
+      for (const [q, p] of found) { const t = same ? p.title : p.langlinks?.[0]?.title; if (t) dstTitle.set(q, t); }
+      let dpages = new Map(), dres = (t) => t, partial = false;
+      const titles = [...new Set(dstTitle.values())];
+      if (titles.length) {
+        try {
+          const r2 = await wapi(dst, { titles: titles.join('|'), redirects: '1', prop: 'description|extracts|pageimages', exintro: '1', explaintext: '1', exsentences: '2', exlimit: 'max', piprop: 'thumbnail', pithumbsize: '240', pilicense: 'any', ...(VARIANT[dst] ? { variant: VARIANT[dst] } : {}) });
+          dres = resolver(r2.query || {});
+          dpages = new Map((r2.query?.pages || []).map((p) => [p.title, p]));
+        } catch { partial = true; }   // 이름(언어 간 링크)·사진만 보이고, 설명은 다음에 다시
+      }
+      for (const d of todo) {
+        const p = found.get(d.q);
+        if (!p) { if (!retry.has(d.q)) wcache.set(key(d.q), null); continue; }
+        const dt = dstTitle.get(d.q), dp = dt ? dpages.get(dres(dt)) : null;
+        const ok = dp && !dp.missing;
+        const hit = {
+          title: p.title, url: wurl(src, p.title),
+          name: ok ? dp.title : dt || '', desc: ok ? dp.description || firstSentence(dp.extract) : '',
+          durl: ok ? wurl(dst, dp.title) : dt ? wurl(dst, dt) : '', thumb: p.thumbnail?.source || (ok && dp.thumbnail?.source) || '',
+        };
+        if (partial && dt) now.set(d.q, hit); else wcache.set(key(d.q), hit);
+      }
+    }
+    return list.map((d) => {
+      if (retry.has(d.q)) return { ...d, hit: null, retry: true };
+      return { ...d, hit: now.get(d.q) || wcache.get(key(d.q)) || null };
+    });
+  }
+
+  return { LANGS, ORDER, defaults, remember, prepare, read, drop, googleUrl, papagoUrl, prompt, aiState, aiTranslate, clean, dishes, lookup, imagesUrl, similar };
 })();

@@ -3086,7 +3086,7 @@ function about() {
         ${row('sparkles', '#AF52DE', 'Claude 연동', '내 여행 화면의 ‘Claude로 일정 만들기’. Claude 답변의 코드 블록을 복사해 붙여넣으면 새 여행으로 들어와요.')}
         ${row('refresh', '#0071A4', '일정 업데이트', '일정이 바뀌면 여행 안 ⋯ → 일정 업데이트에 바뀐 내용을 적어 Claude에게 보내고, 답변을 붙여넣으세요. 바뀐 곳·새 일정·빠지는 일정을 비교해 보여 주고, 고른 것만 반영해요. 날짜만 밀렸다면 여행 정보 편집에서 시작일을 바꾸면 일정도 함께 옮겨져요.')}
         ${row('airplane', '#0071EC', '항공편', '＋ → 항공편 추가, 또는 ＋ → 항공권으로 추가에서 e티켓·탑승권 사진이나 PDF를 고르면 편명·공항·날짜·시각을 읽어 넣어 줘요(기기 안에서만 읽어요). 출발·도착 시각과 비행 시간을 보여 주고, 인천공항은 항공사에 따라 터미널(T1·T2)과 공식 주차대행 예약 링크를 알려 줘요. 출발 전날·당일엔 일정 맨 위에 게이트 확인 카드가 떠요.')}
-        ${row('translate', '#5E5CE6', '사진 번역', '⋯ → 사진 번역에서 메뉴판·안내문을 찍으면 글자를 기기 안에서 읽어(일본어·중국어 간체/번체·영어·한국어) 구글 번역·파파고로 바로 넘겨요. 사진 속 언어는 여행지에 맞춰 골라 둬요. 세로쓰기·손글씨처럼 잘 못 읽는 사진은 ‘Claude에게 사진으로 묻기’로 사진째 보내 메뉴 설명까지 받을 수 있어요. 데스크톱 Chrome처럼 번역기가 내장된 브라우저에서는 앱 안에서 바로 번역해요.')}
+        ${row('translate', '#5E5CE6', '사진 번역', '⋯ → 사진 번역에서 메뉴판·안내문을 찍으면 글자를 기기 안에서 읽어(일본어·중국어 간체/번체·영어·한국어) 구글 번역·파파고로 바로 넘겨요. 사진 속 언어는 여행지에 맞춰 골라 둬요. 세로쓰기·손글씨처럼 잘 못 읽는 사진은 ‘Claude에게 사진으로 묻기’로 사진째 보내 메뉴 설명까지 받을 수 있어요. 가격이 붙은 메뉴판이면 메뉴 이름으로 위키백과에서 음식 사진·한국어 이름·한 줄 설명을 찾아 함께 보여 줘요(못 찾은 메뉴는 구글 이미지로). 데스크톱 Chrome처럼 번역기가 내장된 브라우저에서는 앱 안에서 바로 번역해요.')}
         ${row('person.crop.circle', '#1A73E8', '구글 캘린더 · 드라이브', '첫 화면 ⋯ → 구글 계정 연동. 연결하면 여행을 구글 캘린더의 ‘여행메이트’ 캘린더에 넣고, 앱에서 고치면 캘린더도 따라 바뀌어요. 일정·저장 장소·티켓은 구글 드라이브에 자동 백업돼서 다른 휴대폰에서 연결하면 그대로 불러올 수 있어요. 로그인 없이도 여행 안 ⋯ → 캘린더 파일로 내보내기로 구글·iPhone 캘린더에 넣을 수 있어요.')}
         ${row('ticket', '#FF9500', '티켓', '탑승권·입장권의 QR 코드 이미지나 PDF를 일정에 연결해 보관해요. 티켓 탭에서는 날짜별·시간순으로 모아 보여 주고, 크게 보기에서는 흰 바탕으로 띄우고 화면이 꺼지지 않게 해요.')}
       </div>
@@ -3104,8 +3104,8 @@ function about() {
    메뉴판·안내문 사진의 글자를 이 기기에서 읽고(translate.js), 앱 안(브라우저 번역기) 또는 구글 번역·파파고·Claude로 번역한다. */
 function translateSheet() {
   const t = ui.view === 'trip' ? trip() : null;
-  const st = { ...TR.defaults(t), url: '', prep: null, file: null, busy: '', pct: null, res: null, err: '', text: '', aiAsked: false };
-  let runId = 0, tok = 0, aiTimer = 0;
+  const st = { ...TR.defaults(t), url: '', prep: null, file: null, busy: '', pct: null, res: null, err: '', text: '', aiAsked: false, dish: null, dishAsked: false };
+  let runId = 0, tok = 0, aiTimer = 0, dishRun = 0;
   const opts = (sel, skip) => TR.ORDER.filter((k) => k !== skip).map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TR.LANGS[k].label}</option>`).join('');
   const lines = () => st.text.split('\n').map((s) => s.trim()).filter(Boolean);
   const label = (k) => TR.LANGS[k].label;
@@ -3143,10 +3143,67 @@ function translateSheet() {
       ${r ? (r.lines.length ? `
         <div class="section-head"><span>읽은 글자</span><span>틀린 글자는 고칠 수 있어요</span></div>
         <div class="list"><div class="row field"><textarea id="tr-text" rows="${Math.min(10, Math.max(3, r.rows.length + 1))}" lang="${st.src}" spellcheck="false" aria-label="읽은 글자">${esc(st.text)}</textarea></div></div>
-        <div id="tr-ai"></div>`
+        <div id="tr-ai"></div>
+        <div id="tr-dish"></div>`
         : `<p class="hint">글자를 찾지 못했어요. 글자가 화면에 크고 바르게 나오게 다시 찍거나, 위의 ‘사진 속 언어’가 맞는지 확인해 주세요. 세로쓰기·손글씨는 Claude에게 물어보는 편이 정확해요.</p>`) : ''}
       ${r || st.err ? `<div class="section-head">${r && r.lines.length ? `${label(st.dst)}로 번역` : '사진으로 번역'}</div><div class="list" id="tr-links">${linkRows()}</div>
         <p class="section-foot">사진은 이 기기 안에서 읽어요. 구글 번역·파파고에는 읽은 글자만, Claude에는 이 사진을 보내요. 세로쓰기·손글씨·장식 글꼴은 잘 못 읽을 수 있어요.</p>` : ''}`;
+  }
+  // 메뉴판이면(가격 붙은 줄이 둘 이상) 메뉴 이름으로 음식 사진·이름·설명을 위키백과에서 찾아 보여 준다
+  function dishHtml() {
+    const d = st.dish;
+    if (!d) return '';
+    const head = `<div class="section-head"><span>메뉴 사진</span><span>위키백과</span></div>`;
+    if (d.state === 'offer') {
+      return `${head}<div class="list"><button class="row tint" id="tr-dish-go">${icon('fork.knife', 'lead')}<span class="c"><span>음식 사진 찾기</span><small>메뉴판이면 메뉴 이름으로 사진과 설명을 찾아요</small></span></button></div>`;
+    }
+    if (d.state === 'busy' && !d.items) return `${head}<div class="sv-status tr-dish-wait" role="status">${spinner()}<span>음식 사진을 찾는 중</span></div>`;
+    if (d.state === 'err') {
+      return `${head}<p class="sv-done g-err tr-dish-err">${icon('exclamation.circle')}<span>${esc(d.err)}</span></p>
+        <div class="list"><button class="row tint" id="tr-dish-retry">${icon('arrow.counterclockwise', 'lead')}다시 찾기</button></div>`;
+    }
+    const hits = d.items.filter((x) => x.hit), miss = d.items.filter((x) => !x.hit), src = d.src, dst = d.dst;
+    const row = (x) => {
+      const h = x.hit, nm = h.name || h.title;
+      const sub = [nm !== x.q ? x.q : '', x.price].filter(Boolean).join(' · ');
+      return `<div class="row tr-dish">
+        <a class="tr-dlink" href="${esc(h.durl || h.url)}" target="_blank" rel="noopener">
+          <span class="tr-th">${icon('fork.knife')}${h.thumb ? `<img src="${esc(h.thumb)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>
+          <span class="c"><b lang="${h.name ? dst : src}">${esc(nm)}</b>${sub ? `<small lang="${src}">${esc(sub)}</small>` : ''}${h.desc ? `<span class="tr-desc" lang="${dst}">${esc(h.desc)}</span>` : ''}</span>
+        </a>
+        <a class="tr-more" href="${esc(TR.imagesUrl(x.q))}" target="_blank" rel="noopener" aria-label="${esc(x.q)} 사진 더 보기 (구글 이미지)">${icon('photo')}</a>
+      </div>`;
+    };
+    return `${head}
+      ${hits.length ? `<div class="list tr-dishes">${hits.map(row).join('')}</div>` : ''}
+      ${miss.length ? `<div class="tr-miss"><p>${hits.length ? '못 찾은 메뉴' : '위키백과에서 찾지 못했어요'} · 눌러서 구글 이미지로 보기</p>
+        <div class="tr-chips">${miss.map((x) => `<a class="tr-chip" href="${esc(TR.imagesUrl(x.q))}" target="_blank" rel="noopener" lang="${src}">${esc(x.q)}${x.price ? `<small>${esc(x.price)}</small>` : ''}${icon('arrow.up.right')}</a>`).join('')}</div>
+        ${miss.some((x) => x.retry) ? `<button class="link tr-dish-again" id="tr-dish-retry">위키백과가 바빠 다 못 찾았어요 · 다시 찾기</button>` : ''}</div>` : ''}
+      <p class="section-foot">메뉴 이름으로 위키백과에서 찾은 대표 사진과 설명이에요. 가게 음식과 다르거나 같은 이름의 다른 음식일 수 있어요. 위키백과에는 메뉴 이름만 보내요.</p>`;
+  }
+  const renderDish = () => { const el = $('#tr-dish'); if (el) el.innerHTML = dishHtml(); };
+  async function dish(force = false) {
+    if (!$('#tr-dish')) return;
+    const d = TR.dishes(lines());
+    if (!d.list.length) { dishRun++; st.dish = null; renderDish(); return; }
+    const key = `${st.src}>${st.dst}>${d.list.map((x) => `${x.q}\t${x.price}`).join('\n')}`;
+    if (!d.menu && !st.dishAsked) { dishRun++; st.dish = { key, state: 'offer' }; renderDish(); return; }
+    if (!force && st.dish && st.dish.key === key && st.dish.state !== 'offer') { renderDish(); return; }   // 같은 메뉴면 다시 안 찾음
+    const prev = st.dish && st.dish.items && st.dish.src === st.src && st.dish.dst === st.dst ? st.dish.items : null;
+    const my = ++dishRun, src = st.src, dst = st.dst;
+    if (!navigator.onLine) { st.dish = { key, state: 'err', err: '인터넷에 연결되면 음식 사진을 찾을 수 있어요' }; renderDish(); return; }
+    st.dish = { key, state: 'busy', items: prev, src, dst };   // 고친 글자로 다시 찾을 땐 이전 결과를 둔 채로
+    renderDish();
+    try {
+      const items = await TR.lookup(d.list, src, dst);
+      if (my !== dishRun) return;
+      st.dish = { key, state: 'done', items, src, dst };
+    } catch (e) {
+      if (my !== dishRun) return;
+      const err = e.name === 'AbortError' ? '위키백과 응답이 늦어요. 다시 찾아 주세요' : /^위키백과/.test(e.message || '') ? e.message : '위키백과에 연결하지 못했어요';
+      st.dish = { key, state: 'err', err };
+    }
+    renderDish();
   }
   const renderOut = () => { const el = $('#tr-out'); if (el) el.innerHTML = outHtml(); };
   const renderStatus = () => { const el = $('#tr-status'); if (el) el.innerHTML = statusHtml(); };
@@ -3175,13 +3232,14 @@ function translateSheet() {
   async function run() {
     if (!st.prep) return;
     const my = ++runId;
-    Object.assign(st, { busy: `${label(st.src)} 글자를 읽는 중`, pct: null, res: null, err: '' });
+    dishRun++;
+    Object.assign(st, { busy: `${label(st.src)} 글자를 읽는 중`, pct: null, res: null, err: '', dish: null });
     renderOut();
     try {
       const r = await TR.read(st.prep, st.src, (txt, p) => { if (my !== runId) return; st.busy = txt; st.pct = p; renderStatus(); });
       if (my !== runId || sheetToken !== tok) return;
       Object.assign(st, { res: r, text: r.rows.join('\n'), busy: '' });
-      renderOut(); ai();
+      renderOut(); ai(); dish();
       // 결과가 보이게: 사진을 맨 위로 올린다 (사진 아래로 읽은 글자가 이어짐)
       const fig = $('#tr-out .tr-fig');
       if (fig) fig.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
@@ -3197,7 +3255,7 @@ function translateSheet() {
     const my = ++runId;
     if (st.url) URL.revokeObjectURL(st.url);
     if (st.prep) st.prep.dispose();
-    Object.assign(st, { url: URL.createObjectURL(file), prep: null, file: null, res: null, err: '', busy: '사진을 준비하는 중', pct: null, text: '', aiAsked: false });
+    Object.assign(st, { url: URL.createObjectURL(file), prep: null, file: null, res: null, err: '', busy: '사진을 준비하는 중', pct: null, text: '', aiAsked: false, dish: null, dishAsked: false });
     renderOut();
     try {
       const prep = await TR.prepare(file);
@@ -3230,7 +3288,7 @@ function translateSheet() {
     onMount: () => {
       tok = sheetToken;
       const body = $('#tr-body');
-      const watch = setInterval(() => { if (sheetToken !== tok) { clearInterval(watch); runId++; if (st.url) URL.revokeObjectURL(st.url); if (st.prep) st.prep.dispose(); } }, 1000);
+      const watch = setInterval(() => { if (sheetToken !== tok) { clearInterval(watch); runId++; dishRun++; if (st.url) URL.revokeObjectURL(st.url); if (st.prep) st.prep.dispose(); } }, 1000);
       $('#tr-cam').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; pick(f); });
       $('#tr-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; pick(f); });
       body.addEventListener('change', (e) => {
@@ -3243,14 +3301,14 @@ function translateSheet() {
         } else if (e.target.id === 'tr-dst') {
           st.dst = e.target.value;
           TR.remember(st.src, st.dst);
-          if (st.res) { renderOut(); ai(); }
+          if (st.res) { renderOut(); ai(); dish(); }
         }
       });
       body.addEventListener('input', (e) => {
         if (e.target.id !== 'tr-text') return;
         st.text = e.target.value;
         clearTimeout(aiTimer);
-        aiTimer = setTimeout(() => { renderLinks(); ai(); }, 600);
+        aiTimer = setTimeout(() => { renderLinks(); ai(); dish(); }, 600);
       });
       body.addEventListener('click', (e) => {
         const b = e.target.closest('button');
@@ -3260,6 +3318,8 @@ function translateSheet() {
           case 'tr-album': $('#tr-file').click(); break;
           case 'tr-copy': copyText(st.text.trim(), '읽은 글자를 복사했어요'); break;
           case 'tr-ai-go': st.aiAsked = true; ai(); break;
+          case 'tr-dish-go': st.dishAsked = true; dish(); break;
+          case 'tr-dish-retry': dish(true); break;
           case 'tr-claude': {
             const f = st.file, text = TR.prompt(st.dst);
             // 공유 시트는 누른 직후에 열어야 해서 기다리지 않고 바로 부른다
