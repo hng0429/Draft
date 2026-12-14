@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="description" content="여행 일정표와 위치 기반 음식점·카페·쇼핑 추천">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="여행메이트">
+<meta name="format-detection" content="telephone=no">
 <title>여행메이트 · 일정 &amp; 주변 추천</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -18,71 +20,50 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <button id="trip-btn" class="trip-btn" aria-label="여행 선택">
-    <span id="trip-name">여행메이트</span>
-    <small id="trip-dates"></small>
-  </button>
-  <button id="menu-btn" class="icon-btn" aria-label="메뉴">⋯</button>
+<header class="navbar" id="navbar">
+  <div class="nav-row">
+    <div class="nav-side left" id="nav-left"></div>
+    <div class="nav-title" id="nav-title" aria-hidden="true"></div>
+    <div class="nav-side right" id="nav-right"></div>
+  </div>
 </header>
 
-<div id="install-banner" class="install-banner" hidden></div>
-
-<main>
-  <section id="tab-plan" class="tab active" aria-label="일정">
-    <div id="plan"></div>
-    <button id="add-item" class="fab" hidden>＋ 일정 추가</button>
-  </section>
-
-  <section id="tab-near" class="tab" aria-label="주변 추천">
-    <div class="panel">
-      <label class="lbl" for="origin">기준 위치</label>
-      <select id="origin"></select>
-      <div id="cats" class="chips" role="group" aria-label="카테고리"></div>
-      <div class="row">
-        <select id="radius" aria-label="반경">
-          <option value="300">300m</option>
-          <option value="500">500m</option>
-          <option value="1000" selected>1km</option>
-          <option value="2000">2km</option>
-          <option value="5000">5km</option>
-        </select>
-        <select id="sort" aria-label="정렬">
-          <option value="rec">추천순</option>
-          <option value="dist">거리순</option>
-        </select>
-        <button id="search" class="primary">찾기</button>
-      </div>
-      <p id="hint" class="hint"></p>
-    </div>
-    <div id="results"></div>
-  </section>
-
+<main id="main">
+  <section id="tab-plan" class="tab active" aria-label="일정"></section>
+  <section id="tab-near" class="tab" aria-label="주변 추천"></section>
   <section id="tab-map" class="tab" aria-label="지도">
     <div id="map"></div>
-    <div class="map-tools">
-      <span id="map-day" class="pill"></span>
-      <button id="map-me" class="pill btn">📍 내 위치</button>
+    <div class="map-top">
+      <button id="map-day" class="glass capsule-btn" aria-haspopup="menu"></button>
+      <div class="glass ctl">
+        <button id="map-me" aria-label="내 위치"></button>
+        <button id="map-fit" aria-label="전체 보기"></button>
+      </div>
     </div>
   </section>
 </main>
 
-<nav class="tabbar">
-  <button data-tab="plan" class="active"><span>🗓</span>일정</button>
-  <button data-tab="near"><span>🍽</span>주변 추천</button>
-  <button data-tab="map"><span>🗺</span>지도</button>
-</nav>
+<nav class="tabbar" id="tabbar" role="tablist" aria-label="탭"></nav>
 
 <div id="sheet" class="sheet" hidden>
-  <div class="sheet-panel" role="dialog" aria-modal="true">
-    <div class="grip"></div>
-    <div id="sheet-body"></div>
+  <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-head" id="sheet-head">
+      <div class="grabber"></div>
+      <div class="sheet-nav" id="sheet-nav">
+        <div class="l" id="sheet-left"></div>
+        <div class="t" id="sheet-title"></div>
+        <div class="r" id="sheet-right"></div>
+      </div>
+    </div>
+    <div class="sheet-content" id="sheet-body"></div>
   </div>
 </div>
-<div id="toast" class="toast" hidden></div>
+<div id="menu-layer" class="menu-layer" hidden><div id="menu" class="menu" role="menu"></div></div>
+<div id="hud" class="hud" hidden role="status" aria-live="polite"></div>
 <input type="file" id="import-file" accept="application/json,.json" hidden>
 
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

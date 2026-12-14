@@ -1,0 +1,427 @@
+'use strict';
+/* 여행메이트 core: 유틸 · 상태 · 장소 검색(OpenStreetMap) · 가져오기/공유 로직. UI는 app.js */
+
+/* =========================================================
+   여행메이트 — 여행 일정 + 위치 기반 추천 (PWA)
+   데이터는 기기(localStorage)에만 저장됩니다.
+   장소 데이터: OpenStreetMap (Overpass API, Nominatim)
+   ========================================================= */
+
+/* ---------- utils ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const pad = (n) => String(n).padStart(2, '0');
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+
+function parseDate(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+function isoDate(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function addDays(s, n) { const d = parseDate(s); d.setDate(d.getDate() + n); return isoDate(d); }
+function fmtDate(s) { const d = parseDate(s); return `${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})`; }
+function tripDays(t) {
+  const out = [];
+  let s = t.start;
+  for (let i = 0; i < 60 && s <= t.end; i++) { out.push(s); s = addDays(s, 1); }
+  return out;
+}
+function distM(a, b) {
+  const R = 6371000, toR = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+const fmtDist = (m) => (m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(1)}km`);
+const walkMin = (m) => Math.max(1, Math.round(m / 75));
+
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+/* ---------- state ---------- */
+const KEY = 'tripmate.v1';
+let state = loadState();
+function loadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && Array.isArray(s.trips)) return s;
+  } catch { /* ignore */ }
+  return { trips: [], cur: null };
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { toast('저장하지 못했어요. 저장 공간이 부족해요', 'err'); }
+}
+function trip() { return state.trips.find((t) => t.id === state.cur) || state.trips[0] || null; }
+function findItem(id) { const t = trip(); return t ? t.items.find((i) => i.id === id) : null; }
+function dayIndex(t, date) { return tripDays(t).indexOf(date); }
+function sortItems(a, b) { return (a.date + (a.time || '99:99')).localeCompare(b.date + (b.time || '99:99')); }
+
+/* ---------- place categories (labels) ---------- */
+const TYPE_KO = {
+  restaurant: '음식점', fast_food: '패스트푸드', food_court: '푸드코트', cafe: '카페', bakery: '베이커리',
+  pastry: '제과점', confectionery: '과자점', chocolate: '초콜릿', ice_cream: '아이스크림', bar: '바', pub: '펍',
+  biergarten: '비어가든', mall: '쇼핑몰', department_store: '백화점', clothes: '의류', shoes: '신발',
+  cosmetics: '화장품', beauty: '뷰티', jewelry: '주얼리', bag: '가방', boutique: '부티크', books: '서점',
+  toys: '장난감', electronics: '전자제품', outdoor: '아웃도어', sports: '스포츠', gift: '선물가게',
+  souvenir: '기념품', art: '아트숍', craft: '공예품', tea: '차', wine: '와인', alcohol: '주류', deli: '델리',
+  farm: '특산품', supermarket: '마트', convenience: '편의점', marketplace: '시장', attraction: '명소',
+  museum: '박물관', gallery: '갤러리', viewpoint: '전망대', zoo: '동물원', aquarium: '아쿠아리움',
+  theme_park: '테마파크', monument: '기념물', castle: '성', palace: '궁', memorial: '기념비', ruins: '유적',
+  archaeological_site: '유적지',
+};
+const CUISINE_KO = {
+  korean: '한식', japanese: '일식', chinese: '중식', italian: '이탈리안', pizza: '피자', burger: '버거',
+  ramen: '라멘', sushi: '스시', coffee_shop: '커피', chicken: '치킨', thai: '태국', vietnamese: '베트남',
+  indian: '인도', mexican: '멕시칸', french: '프렌치', seafood: '해산물', noodle: '면요리', barbecue: '바비큐',
+  steak_house: '스테이크', american: '양식', sandwich: '샌드위치', local: '현지식', regional: '향토음식',
+  udon: '우동', soba: '소바', tempura: '덴푸라', curry: '카레', kebab: '케밥', spanish: '스페인',
+  greek: '그리스', turkish: '터키', german: '독일', asian: '아시안', international: '다국적', bakery: '베이커리',
+  dessert: '디저트', ice_cream: '아이스크림', breakfast: '브런치', brunch: '브런치', fish: '생선',
+  donut: '도넛', tea: '차', bubble_tea: '버블티', hot_pot: '훠궈', dumpling: '만두', yakiniku: '야키니쿠',
+  izakaya: '이자카야', tapas: '타파스', vegetarian: '채식', vegan: '비건', fish_and_chips: '피시앤칩스',
+};
+const typeOf = (t) => { const v = t.amenity || t.shop || t.tourism || t.historic; return TYPE_KO[v] || v || ''; };
+const cuisineOf = (t) => (t.cuisine || '').split(';').map((c) => CUISINE_KO[c.trim()] || c.trim().replace(/_/g, ' ')).filter(Boolean).slice(0, 3).join(', ');
+
+function suggestCat(hour) {
+  if (hour < 10) return 'cafe';
+  if (hour < 14) return 'food';
+  if (hour < 17) return 'dessert';
+  if (hour < 21) return 'food';
+  return 'bar';
+}
+
+/* ---------- network ---------- */
+async function fetchJSON(url, opts = {}, ms = 25000) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
+  try {
+    const r = await fetch(url, { ...opts, signal: ac.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+async function overpass(query) {
+  let lastErr;
+  for (const ep of OVERPASS) {
+    try {
+      return await fetchJSON(ep, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(query),
+      }, 30000);
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+const NOMI = 'https://nominatim.openstreetmap.org';
+async function geocode(q) {
+  const lang = navigator.language || 'ko';
+  return fetchJSON(`${NOMI}/search?format=jsonv2&limit=6&accept-language=${encodeURIComponent(lang)},ko,en&q=${encodeURIComponent(q)}`);
+}
+async function reverseGeocode(lat, lon) {
+  try {
+    const r = await fetchJSON(`${NOMI}/reverse?format=jsonv2&zoom=18&accept-language=ko,en&lat=${lat}&lon=${lon}`, {}, 10000);
+    return { name: r.name || (r.display_name || '').split(',')[0] || '현재 위치', address: r.display_name || '' };
+  } catch { return { name: '현재 위치', address: '' }; }
+}
+function getGPS() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('이 브라우저는 위치 기능을 지원하지 않아요'));
+    navigator.geolocation.getCurrentPosition(
+      (p) => { ui.gps = { lat: p.coords.latitude, lon: p.coords.longitude }; resolve(ui.gps); },
+      (e) => reject(new Error(e.code === 1 ? '위치 권한이 거부되었어요. 브라우저 설정에서 위치 접근을 허용해 주세요.' : '현재 위치를 가져오지 못했어요')),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+    );
+  });
+}
+
+/* ---------- map links ---------- */
+function navOptions(p, name) {
+  const n = encodeURIComponent(name || '');
+  const inKorea = p.lat > 33 && p.lat < 39 && p.lon > 124 && p.lon < 132;
+  const opts = [];
+  if (inKorea) {
+    opts.push({ label: '카카오맵 길찾기', url: `https://map.kakao.com/link/to/${n || '목적지'},${p.lat},${p.lon}` });
+    opts.push({ label: '네이버지도에서 보기', url: `https://map.naver.com/p/search/${n}?c=${p.lon},${p.lat},17,0,0,0,dh` });
+  }
+  const apple = { label: 'Apple 지도 길찾기', url: `https://maps.apple.com/?daddr=${p.lat},${p.lon}&q=${n}` };
+  const google = { label: 'Google 지도 길찾기', url: `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}` };
+  if (isIOS) opts.push(apple, google); else opts.push(google, apple);
+  return opts;
+}
+function reviewUrl(r) {
+  const t = r.tags;
+  const q = [t.name, t['addr:city'] || t['addr:district'] || ''].filter(Boolean).join(' ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+}
+
+
+/* ---------- share / backup ---------- */
+function tripText(t) {
+  const days = tripDays(t);
+  let s = `✈️ ${t.name} (${fmtDate(t.start)} ~ ${fmtDate(t.end)})\n`;
+  days.forEach((d, i) => {
+    const items = t.items.filter((x) => x.date === d).sort(sortItems);
+    s += `\n[Day ${i + 1} · ${fmtDate(d)}]\n`;
+    if (!items.length) s += '- (일정 없음)\n';
+    items.forEach((x) => {
+      s += `${x.time || '--:--'} ${x.title}${x.place ? ` — ${x.place.name}` : ''}\n`;
+      if (x.memo) s += `   ${x.memo.replace(/\n/g, '\n   ')}\n`;
+    });
+  });
+  return s;
+}
+async function shareTrip(t) {
+  const text = tripText(t);
+  if (navigator.share) {
+    try { await navigator.share({ title: t.name, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast('일정을 복사했어요'); }
+  catch { toast('이 브라우저는 공유를 지원하지 않아요', 'err'); }
+}
+function exportData() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tripmate-backup-${isoDate(new Date())}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('#import-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!data || !Array.isArray(data.trips)) throw new Error('bad');
+    const valid = data.trips.filter((t) => t && t.id && t.name && /^\d{4}-\d{2}-\d{2}$/.test(t.start) && /^\d{4}-\d{2}-\d{2}$/.test(t.end) && Array.isArray(t.items));
+    let added = 0;
+    valid.forEach((t) => {
+      const i = state.trips.findIndex((x) => x.id === t.id);
+      if (i >= 0) state.trips[i] = t; else { state.trips.push(t); added++; }
+    });
+    if (!state.cur && valid[0]) state.cur = valid[0].id;
+    save(); renderAll();
+    toast(`여행 ${valid.length}개를 불러왔어요${added ? ` (새 여행 ${added}개)` : ''}`);
+  } catch { toast('올바른 백업 파일이 아니에요', 'err'); }
+});
+
+/* ---------- recommendation search ---------- */
+function score(r) {
+  const t = r.tags;
+  let s = 0;
+  if (t.cuisine) s += 1;
+  if (t.opening_hours) s += 1;
+  if (t.website || t['contact:website']) s += 1;
+  if (t.phone || t['contact:phone']) s += 0.5;
+  if (t.wikidata || t.wikipedia) s += 2.5;
+  if (t['name:en'] || t['name:ko'] || t['name:ja']) s += 0.5;
+  if (t.brand || t['brand:wikidata']) s -= 1.5; // 체인점은 여행 추천에서 우선순위 낮춤
+  if (t.amenity === 'fast_food') s -= 0.5;
+  s -= (r.dist / ui.radius) * 2.5;
+  return s;
+}
+function sortResults() {
+  if (ui.sort === 'dist') ui.results.sort((a, b) => a.dist - b.dist);
+  else ui.results.sort((a, b) => b.score - a.score);
+}
+
+let searchSeq = 0;
+async function runSearch() {
+  const seq = ++searchSeq;
+  renderHint();
+  ui.status = 'loading'; renderResults();
+  let pt;
+  try {
+    if (ui.origin === 'gps') pt = await getGPS();
+    else {
+      const it = findItem(ui.origin);
+      if (!it || !it.place) throw new Error('기준 일정의 장소를 찾을 수 없어요');
+      pt = it.place;
+    }
+  } catch (e) {
+    if (seq !== searchSeq) return;
+    ui.status = e.message; ui.results = []; renderResults(); return;
+  }
+  ui.originPt = { lat: pt.lat, lon: pt.lon };
+  const R = ui.radius;
+  const q = `[out:json][timeout:25];(${CATS[ui.cat].q.map((x) => `${x}["name"](around:${R},${pt.lat},${pt.lon});`).join('')});out center tags 400;`;
+  try {
+    const data = await overpass(q);
+    if (seq !== searchSeq) return;
+    const seen = new Set();
+    ui.results = (data.elements || []).map((e) => ({
+      id: e.type + e.id,
+      lat: e.lat ?? e.center?.lat,
+      lon: e.lon ?? e.center?.lon,
+      tags: e.tags || {},
+    })).filter((r) => {
+      if (r.lat == null || !r.tags.name) return false;
+      const k = r.tags.name + '|' + r.lat.toFixed(3) + r.lon.toFixed(3);
+      if (seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+    ui.results.forEach((r) => { r.dist = distM(pt, r); r.score = score(r); });
+    sortResults();
+    ui.results = ui.results.slice(0, 60);
+    ui.status = ui.results.length ? '' : '주변에서 결과를 찾지 못했어요. 반경을 넓혀 보세요.';
+  } catch {
+    if (seq !== searchSeq) return;
+    ui.results = [];
+    ui.status = '장소 정보를 불러오지 못했어요. 네트워크를 확인하거나 잠시 후 다시 시도해 주세요.';
+  }
+  renderResults();
+}
+
+/* ---------- Claude 연동 ---------- */
+const FORMAT_GUIDE = `'여행메이트' 앱에 가져올 수 있도록, 일정을 아래 형식의 JSON 코드 블록 하나로 출력해줘.
+- date는 YYYY-MM-DD, time은 24시간제 HH:MM
+- place는 지도에서 검색되는 정확한 장소명(현지 공식 명칭), address는 가능한 한 구체적인 주소
+- lat/lon은 알고 있으면 넣고, 확실하지 않으면 생략
+- 식사·카페 일정도 포함하고, memo에는 추천 메뉴·예약·이동 팁을 짧게 적어줘
+
+\`\`\`json
+{"tripmate":1,"name":"여행 제목","start":"YYYY-MM-DD","end":"YYYY-MM-DD","items":[{"date":"YYYY-MM-DD","time":"09:00","title":"일정 이름","place":"장소명","address":"주소","lat":0,"lon":0,"memo":"메모"}]}
+\`\`\``;
+
+function buildPrompt({ dest, start, end, people, style }) {
+  const lines = [`${dest ? `${dest} ` : ''}여행 일정을 짜줘.`];
+  if (start && end) lines.push(`기간: ${start} ~ ${end}`);
+  if (people) lines.push(`인원/동행: ${people}`);
+  if (style) lines.push(`원하는 스타일: ${style}`);
+  lines.push('', '먼저 일정을 보기 좋게 설명해 주고, 마지막에 ' + FORMAT_GUIDE);
+  return lines.join('\n');
+}
+const CONVERT_PROMPT = '지금까지 이야기한 여행 일정을 ' + FORMAT_GUIDE;
+
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg || '복사했어요'); return true; }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove();
+    toast(ok ? (msg || '복사했어요') : '복사하지 못했어요', ok ? 'ok' : 'err');
+    return ok;
+  }
+}
+
+/** Claude 답변/링크/백업 텍스트 → 정규화된 여행 목록 */
+function parseImport(text) {
+  if (!text || !text.trim()) throw new Error('붙여넣은 내용이 없어요');
+  let obj = null;
+  const candidates = [];
+  const fence = /```(?:json)?\s*([\s\S]*?)```/g;
+  let m;
+  while ((m = fence.exec(text))) candidates.push(m[1]);
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a >= 0 && b > a) candidates.push(text.slice(a, b + 1));
+  for (const c of candidates.reverse()) {
+    try { obj = JSON.parse(c.trim()); break; } catch { /* next */ }
+  }
+  if (!obj) throw new Error('일정 JSON을 찾지 못했어요. Claude 답변의 코드 블록을 복사해 주세요');
+  const list = Array.isArray(obj) ? obj : Array.isArray(obj.trips) ? obj.trips : [obj];
+  const trips = list.map(normalizeTrip).filter(Boolean);
+  if (!trips.length) throw new Error('가져올 일정이 없어요');
+  return trips;
+}
+const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseDate(s));
+const num = (v) => (v === '' || v == null || isNaN(+v) ? null : +v);
+function normalizeTrip(t) {
+  if (!t || typeof t !== 'object') return null;
+  const raw = Array.isArray(t.items) ? t.items : Array.isArray(t.schedule) ? t.schedule : [];
+  const items = raw.filter((x) => x && typeof x === 'object').map((x) => {
+    const p = x.place;
+    const placeName = typeof p === 'string' ? p : p && typeof p === 'object' ? p.name : x.location || '';
+    const address = String((p && typeof p === 'object' ? p.address : x.address) || '');
+    const lat = num(p && typeof p === 'object' ? p.lat : x.lat), lon = num(p && typeof p === 'object' ? p.lon : (x.lon ?? x.lng));
+    const time = String(x.time || '').trim().replace(/^(\d):/, '0$1:');
+    return {
+      date: isDate(x.date) ? x.date : '',
+      time: /^\d{2}:\d{2}$/.test(time) ? time : '',
+      title: String(x.title || x.name || placeName || '').slice(0, 80),
+      memo: String(x.memo || x.note || x.notes || '').slice(0, 1000),
+      done: !!x.done,
+      q: placeName ? { name: String(placeName).slice(0, 80), address,
+        lat: lat != null && Math.abs(lat) <= 90 && lat !== 0 ? lat : null,
+        lon: lon != null && Math.abs(lon) <= 180 && lon !== 0 ? lon : null } : null,
+    };
+  }).filter((x) => x.title);
+  const dates = items.map((x) => x.date).filter(Boolean).sort();
+  const today = isoDate(new Date());
+  let start = isDate(t.start) ? t.start : dates[0] || today;
+  let end = isDate(t.end) ? t.end : dates[dates.length - 1] || start;
+  if (end < start) [start, end] = [end, start];
+  items.forEach((x) => { if (!x.date) x.date = start; });
+  return { name: String(t.name || t.title || '새 여행').slice(0, 40), start, end, items };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function resolvePlaces(items, onProgress) {
+  const todo = items.filter((x) => x.q);
+  const cache = new Map();
+  let i = 0, lastCall = 0;
+  const geo = async (q) => {
+    if (!q) return null;
+    if (cache.has(q)) return cache.get(q);
+    const wait = 1100 - (Date.now() - lastCall); // Nominatim: 초당 1회
+    if (wait > 0) await sleep(wait);
+    lastCall = Date.now();
+    let r = null;
+    try { const rs = await geocode(q); if (rs[0]) r = { lat: +rs[0].lat, lon: +rs[0].lon, address: rs[0].display_name }; } catch { /* ignore */ }
+    cache.set(q, r);
+    return r;
+  };
+  const out = [];
+  for (const x of items) {
+    const { q, ...rest } = x;
+    if (!q) { out.push({ ...rest, place: null }); continue; }
+    onProgress(++i, todo.length);
+    const hint = q.lat != null && q.lon != null ? { lat: q.lat, lon: q.lon } : null;
+    let g = await geo(q.address ? `${q.name} ${q.address}` : q.name);
+    if (!g && q.address) g = await geo(q.address);
+    if (!g && q.address) g = await geo(q.name);
+    // 검색 결과가 Claude가 준 좌표와 50km 이상 떨어지면 동명이소로 보고 Claude 좌표 사용
+    if (g && hint && distM(g, hint) > 50000) g = null;
+    const pt = g || hint;
+    if (pt) out.push({ ...rest, place: { name: q.name, address: q.address || g?.address || '', lat: pt.lat, lon: pt.lon } });
+    else out.push({ ...rest, place: null, memo: [`📍 ${q.name}${q.address ? ` (${q.address})` : ''}`, rest.memo].filter(Boolean).join('\n'), _missed: true });
+  }
+  return out;
+}
+
+/* 링크 공유: #import=<base64url(JSON)> */
+function b64urlEncode(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlDecode(s) {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+function tripLink(t) {
+  const data = { tripmate: 1, name: t.name, start: t.start, end: t.end,
+    items: t.items.map((x) => ({ date: x.date, time: x.time, title: x.title, memo: x.memo || undefined,
+      ...(x.place ? { place: x.place.name, address: x.place.address || undefined, lat: +x.place.lat.toFixed(6), lon: +x.place.lon.toFixed(6) } : {}) })) };
+  return location.origin + location.pathname + '#import=' + b64urlEncode(JSON.stringify(data));
+}
+async function shareLink(t) {
+  const url = tripLink(t);
+  if (navigator.share) {
+    try { await navigator.share({ title: t.name, text: `✈️ ${t.name} 일정`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  copyText(url, '공유 링크를 복사했어요');
+}
+function checkImportHash() {
+  const h = location.hash;
+  if (!h.startsWith('#import=')) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const v = h.slice(8);
+  try {
+    let text;
+    try { text = decodeURIComponent(v); } catch { text = v; }
+    if (!text.trim().startsWith('{') && !text.trim().startsWith('[')) text = b64urlDecode(v);
+    previewImport(parseImport(text));
+  } catch { toast('링크의 일정 정보를 읽지 못했어요', 'err'); }
+}

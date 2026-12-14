@@ -85,6 +85,11 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 
 장소 데이터: © OpenStreetMap contributors (Overpass API, Nominatim). API 키가 필요 없습니다.
 
+### 디자인: Apple Human Interface Guidelines
+UI는 Apple HIG를 웹으로 옮긴 프로젝트 스킬 [`.claude/skills/apple-hig-web`](.claude/skills/apple-hig-web/SKILL.md)을 기준으로 만들었습니다. 반투명 내비게이션 바·탭 바, 큰 제목, 인셋 그룹 리스트, 캘린더식 날짜 스트립, 시트·액션 시트·풀다운 메뉴, 세그먼트 컨트롤, Dynamic Type(글자 크기 설정 반영), 다크 모드, 동작 줄이기 설정을 지원합니다. 같은 저장소에서 Claude Code를 쓰면 이 스킬이 자동으로 로드됩니다.
+
+파일 구성: `docs/core.js`(데이터·검색·가져오기 로직), `docs/app.js`(UI), `docs/style.css`(HIG 디자인 토큰과 컴포넌트).
+
 ## 배포 (GitHub Pages)
 1. GitHub 저장소 → **Settings → Pages**
 2. **Source: Deploy from a branch**, Branch: `claude/wonderful-bell-iby5l8`, Folder: `/docs` → **Save**
