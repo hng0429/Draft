@@ -85,10 +85,20 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 
 장소 데이터: © OpenStreetMap contributors (Overpass API, Nominatim). API 키가 필요 없습니다.
 
-### 디자인: Apple Human Interface Guidelines
-UI는 Apple HIG를 웹으로 옮긴 프로젝트 스킬 [`.claude/skills/apple-hig-web`](.claude/skills/apple-hig-web/SKILL.md)을 기준으로 만들었습니다. 반투명 내비게이션 바·탭 바, 큰 제목, 인셋 그룹 리스트, 캘린더식 날짜 스트립, 시트·액션 시트·풀다운 메뉴, 세그먼트 컨트롤, Dynamic Type(글자 크기 설정 반영), 다크 모드, 동작 줄이기 설정을 지원합니다. 같은 저장소에서 Claude Code를 쓰면 이 스킬이 자동으로 로드됩니다.
+### 디자인: Apple 디자인 규칙 + Liquid Glass
+이 저장소에는 Claude Code 프로젝트 스킬 세 개가 들어 있어, 이 폴더에서 Claude Code를 쓰면 자동으로 로드됩니다.
 
-파일 구성: `docs/core.js`(데이터·검색·가져오기 로직), `docs/app.js`(UI), `docs/style.css`(HIG 디자인 토큰과 컴포넌트).
+| 스킬 | 역할 | 출처 |
+| --- | --- | --- |
+| [`apple-design-skill`](.claude/skills/apple-design-skill/SKILL.md) | 화면 규칙: 접근성·플랫폼 관례·시각·상호작용·글쓰기 5가지 관점 리뷰, 대비 검증된 토큰, Liquid Glass 체크리스트 | [dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill) 플러그인 빌드 (MIT) |
+| [`apple-design`](.claude/skills/apple-design/SKILL.md) | 움직임 규칙: 즉각 반응, 끊을 수 있는 애니메이션, 스프링, 속도 이어받기, 운동량 투영, 고무줄 경계 | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) |
+| [`apple-hig-web`](.claude/skills/apple-hig-web/SKILL.md) | 이 앱에 적용한 결정 요약 (토큰·컴포넌트·체크리스트) | 이 저장소 |
+
+- 화면 규칙 스킬은 Apple 가이드라인 원문 페이지를 뺀 **플러그인 빌드**만 넣었습니다. 원문은 MIT 라이선스 대상이 아니라서 공개 저장소에 두지 않습니다 (`SOURCE.md`, `NOTICE.md` 참고).
+- **Liquid Glass**: [dashersw/liquid-glass-js](https://github.com/dashersw/liquid-glass-js)(MIT)의 셰이더 구성(그라디언트 틴트·림 라이트·가장자리 굴절광·캡슐 모양)을 실시간 CSS `backdrop-filter`로 옮겨, 탭 바·바 버튼·메뉴·액션 시트·알림·지도 컨트롤에만 썼습니다. 라이브러리 자체는 페이지를 한 번 캡처해 비추는 방식이라 내용이 계속 바뀌는 이 앱에는 넣지 않았습니다. 이유와 대응표: [`references/liquid-glass-js.md`](.claude/skills/apple-hig-web/references/liquid-glass-js.md).
+- 접근성: 모든 글자 4.5:1 이상, Dynamic Type, 다크 모드, 동작 줄이기(크로스페이드), 투명도 줄이기(불투명 재질), 대비 증가를 지원합니다.
+
+파일 구성: `docs/core.js`(데이터·검색·가져오기 로직), `docs/app.js`(UI·스프링 애니메이션), `docs/style.css`(디자인 토큰·Liquid Glass 재질·컴포넌트).
 
 ## 배포 (GitHub Pages)
 1. GitHub 저장소 → **Settings → Pages**

@@ -1,5 +1,5 @@
 // 여행메이트 service worker: 앱 파일은 네트워크 우선(오프라인이면 캐시), 외부 API는 통과
-const CACHE = 'tripmate-v3';
+const CACHE = 'tripmate-v4';
 const SHELL = [
   './', 'index.html', 'style.css', 'core.js', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

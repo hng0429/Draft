@@ -113,13 +113,51 @@ function toast(msg, kind = 'ok') {
   hudTimer = setTimeout(() => { h.classList.remove('show'); setTimeout(() => { if (!h.classList.contains('show')) h.hidden = true; }, 500); }, 2400);
 }
 
+/* ---------- 움직임: 스프링 (Apple 감쇠비·응답 시간, .claude/skills/apple-design §4–9) ---------- */
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// 현재 화면 값(st.x)에서 출발하고 속도를 이어받으므로 언제든 끊고 되돌릴 수 있다.
+function spring(st, to, { response = 0.4, damping = 1, velocity = 0 } = {}, apply, done) {
+  cancelAnimationFrame(st.raf);
+  const w = (2 * Math.PI) / response;
+  let x = st.x - to, v = velocity, last = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.05, Math.max(0, now - last) / 1000); last = now;
+    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+    for (let k = 0; k < n; k++) { v += (-w * w * x - 2 * damping * w * v) * h; x += v * h; }
+    st.x = to + x;
+    if (Math.abs(x) < 0.4 && Math.abs(v) < 10) { st.x = to; st.raf = 0; apply(to); if (done) done(); return; }
+    apply(st.x);
+    st.raf = requestAnimationFrame(step);
+  };
+  st.raf = requestAnimationFrame(step);
+}
+// 손을 뗀 속도로 멈출 위치를 예측 (Designing Fluid Interfaces 의 투영 함수, px/s → px)
+const project = (v, d = 0.998) => ((v / 1000) * d) / (1 - d);
+// 경계를 넘으면 점점 덜 따라온다
+const rubberband = (o, dim, c = 0.55) => (o * dim * c) / (dim + c * Math.abs(o));
+// 터치 속도: 손 떼기 직전 100ms 동안의 이동
+function releaseVelocity(hist, tEnd) {
+  const recent = hist.filter(([t]) => tEnd - t <= 100);
+  if (recent.length < 2) return 0;
+  const [t0, y0] = recent[0], [t1, y1] = recent[recent.length - 1];
+  return t1 > t0 ? ((y1 - y0) / (t1 - t0)) * 1000 : 0;
+}
+// iOS Safari 는 터치 리스너가 있어야 :active(누르는 순간 피드백)가 즉시 그려진다
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 /* ---------- 시트 ---------- */
 let sheetToken = 0;
+const sheetMotion = { x: 0, h: 1, raf: 0 };
+function sheetApply(y) {
+  $('.sheet-panel').style.transform = `translateY(${y.toFixed(2)}px)`;
+  const p = Math.max(0, Math.min(1, 1 - y / sheetMotion.h));
+  $('#sheet').style.backgroundColor = `rgba(0,0,0,${(0.35 * p).toFixed(3)})`;
+}
 function openSheet({ title = '', left = '', right = '', body = '', large = false, onMount } = {}) {
   sheetToken++;
   const ov = $('#sheet'), panel = $('.sheet-panel', ov);
+  const wasHidden = ov.hidden;
   panel.classList.toggle('large', large);
-  panel.style.transform = '';
   $('#sheet-title').textContent = title;
   $('#sheet-left').innerHTML = left;
   $('#sheet-right').innerHTML = right;
@@ -127,22 +165,48 @@ function openSheet({ title = '', left = '', right = '', body = '', large = false
   $('#sheet-body').innerHTML = body;
   $('#sheet-body').scrollTop = 0;
   ov.hidden = false;
+  ov.classList.add('open'); ov.classList.remove('closing');
   document.body.classList.add('sheet-open');
-  requestAnimationFrame(() => requestAnimationFrame(() => ov.classList.add('open')));
   if (onMount) onMount($('#sheet-body'));
+  sheetMotion.h = panel.offsetHeight || 1;
+  if (reduceMotion.matches) {
+    // 동작 줄이기: 미끄러지지 않고 제자리에서 나타난다
+    cancelAnimationFrame(sheetMotion.raf); sheetMotion.raf = 0; sheetMotion.x = 0;
+    panel.style.transition = ov.style.transition = 'opacity .2s ease, background-color .2s ease';
+    if (wasHidden) { panel.style.opacity = '0'; ov.style.backgroundColor = 'rgba(0,0,0,0)'; }
+    panel.style.transform = 'translateY(0)';
+    requestAnimationFrame(() => requestAnimationFrame(() => { panel.style.opacity = '1'; sheetApply(0); }));
+    return;
+  }
+  panel.style.transition = ov.style.transition = '';
+  if (wasHidden && !sheetMotion.raf) sheetMotion.x = sheetMotion.h;
+  spring(sheetMotion, 0, { response: 0.42, damping: 1 }, sheetApply);
 }
-function closeSheet() {
-  const ov = $('#sheet');
+function closeSheet(velocity = 0) {
+  const ov = $('#sheet'), panel = $('.sheet-panel');
+  if (ov.hidden) return;
   const tok = ++sheetToken;
-  ov.classList.remove('open');
+  ov.classList.remove('open'); ov.classList.add('closing');
   document.body.classList.remove('sheet-open');
-  setTimeout(() => {
+  const finish = () => {
     if (tok !== sheetToken) return;
-    ov.hidden = true; $('#sheet-body').innerHTML = ''; $('.sheet-panel').style.transform = '';
-  }, 450);
+    ov.hidden = true; ov.classList.remove('closing'); $('#sheet-body').innerHTML = '';
+    panel.style.transform = panel.style.opacity = panel.style.transition = '';
+    ov.style.backgroundColor = ov.style.transition = '';
+    sheetMotion.x = sheetMotion.h;
+  };
+  if (reduceMotion.matches) {
+    panel.style.transition = ov.style.transition = 'opacity .2s ease, background-color .2s ease';
+    panel.style.opacity = '0'; ov.style.backgroundColor = 'rgba(0,0,0,0)';
+    setTimeout(finish, 220);
+    return;
+  }
+  sheetMotion.h = panel.offsetHeight || 1;
+  spring(sheetMotion, sheetMotion.h + 24, { response: 0.36, damping: 1, velocity }, sheetApply, finish);
 }
 const cancelBtn = (label = '취소') => `<button class="nav-btn" data-close>${label}</button>`;
 $('#sheet').addEventListener('click', (e) => {
+  if ($('#sheet').classList.contains('closing')) return;
   if (e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet();
 });
 document.addEventListener('keydown', (e) => {
@@ -150,24 +214,39 @@ document.addEventListener('keydown', (e) => {
   if (!$('#menu-layer').hidden) closeMenu();
   else if (!$('#sheet').hidden) closeSheet();
 });
-// 헤더를 아래로 끌어서 닫기
+// 헤더를 끌어서 닫기: 손가락과 1:1, 위로는 고무줄 저항, 놓으면 속도를 이어받아 닫히거나 제자리로.
+// 닫히는 도중에 다시 잡으면 그 자리에서 이어서 끌 수 있다.
 (() => {
-  const head = $('#sheet-head'), panel = $('.sheet-panel');
-  let y0 = null, dy = 0;
+  const head = $('#sheet-head'), panel = $('.sheet-panel'), ov = $('#sheet');
+  let drag = null;
   head.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button, a')) return;
-    y0 = e.clientY; dy = 0; panel.style.transition = 'none';
+    if (e.target.closest('button, a') || ov.hidden) return;
+    cancelAnimationFrame(sheetMotion.raf); sheetMotion.raf = 0;
+    sheetMotion.h = panel.offsetHeight || 1;
+    drag = { y0: e.clientY, from: sheetMotion.x, hist: [[e.timeStamp, e.clientY]] };
     head.setPointerCapture(e.pointerId);
   });
   head.addEventListener('pointermove', (e) => {
-    if (y0 == null) return;
-    dy = Math.max(0, e.clientY - y0);
-    panel.style.transform = `translateY(${dy}px)`;
+    if (!drag) return;
+    let y = drag.from + (e.clientY - drag.y0);
+    if (y < 0) y = -rubberband(-y, sheetMotion.h);
+    sheetMotion.x = y;
+    sheetApply(y);
+    drag.hist.push([e.timeStamp, e.clientY]);
+    if (drag.hist.length > 8) drag.hist.shift();
   });
-  const end = () => {
-    if (y0 == null) return;
-    y0 = null; panel.style.transition = ''; panel.style.transform = '';
-    if (dy > 110) closeSheet();
+  const end = (e) => {
+    if (!drag) return;
+    const v = releaseVelocity(drag.hist, e.timeStamp);
+    drag = null;
+    const target = sheetMotion.x + project(v);
+    if (target > Math.min(sheetMotion.h * 0.4, 240) && sheetMotion.x > 4) { closeSheet(v); return; }
+    // 되돌아가기: 제스처에 운동량이 있었으므로 약간의 바운스 (서랍·시트 값: 감쇠 0.8, 응답 0.3)
+    sheetToken++;
+    ov.classList.add('open'); ov.classList.remove('closing');
+    document.body.classList.add('sheet-open');
+    if (reduceMotion.matches) { sheetMotion.x = 0; sheetApply(0); return; }
+    spring(sheetMotion, 0, { response: 0.3, damping: 0.8, velocity: v }, sheetApply);
   };
   head.addEventListener('pointerup', end);
   head.addEventListener('pointercancel', end);
@@ -246,8 +325,11 @@ $('#menu-layer').addEventListener('click', (e) => {
 /* ---------- 내비게이션 바 · 탭 ---------- */
 const TABS = [['plan', '일정', 'calendar'], ['near', '주변 추천', 'fork.knife'], ['map', '지도', 'map']];
 function renderTabbar() {
-  $('#tabbar').innerHTML = TABS.map(([k, l, ic]) => `<button role="tab" data-tab="${k}" aria-selected="${k === ui.tab}">
+  const bar = $('#tabbar');
+  bar.innerHTML = TABS.map(([k, l, ic]) => `<button role="tab" data-tab="${k}" aria-selected="${k === ui.tab}">
     ${icon(ic, 'off')}${icon(ic + '.fill', 'on')}<span>${l}</span></button>`).join('');
+  bar.style.setProperty('--n', TABS.length);
+  bar.style.setProperty('--i', TABS.findIndex(([k]) => k === ui.tab));
 }
 $('#tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
@@ -261,13 +343,15 @@ function renderNav() {
   document.body.classList.toggle('map-mode', ui.tab === 'map');
   $('#navbar').hidden = ui.tab === 'map';
   const T = $('#nav-title'), R = $('#nav-right');
+  // 바 버튼은 유리 캡슐 하나에 모은다 (기능 레이어)
+  const group = (html) => (html ? `<div class="nav-glass">${html}</div>` : '');
   if (ui.tab === 'plan') {
     T.textContent = t ? t.name : '여행메이트';
-    R.innerHTML = `<button class="nav-icon" data-a="more" aria-label="더 보기" aria-haspopup="menu">${icon('ellipsis.circle')}</button>`
-      + (t ? `<button class="nav-icon" data-a="add" aria-label="일정 추가">${icon('plus')}</button>` : '');
+    R.innerHTML = group(`<button class="nav-icon" data-a="more" aria-label="더 보기" aria-haspopup="menu">${icon('ellipsis.circle')}</button>`
+      + (t ? `<button class="nav-icon" data-a="add" aria-label="일정 추가">${icon('plus')}</button>` : ''));
   } else if (ui.tab === 'near') {
     T.textContent = '주변 추천';
-    R.innerHTML = ui.searched ? `<button class="nav-icon" data-a="refresh" aria-label="다시 찾기">${icon('refresh')}</button>` : '';
+    R.innerHTML = group(ui.searched ? `<button class="nav-icon" data-a="refresh" aria-label="다시 찾기">${icon('refresh')}</button>` : '');
   }
   onScroll();
 }
@@ -284,7 +368,7 @@ function onScroll() {
   const nb = $('#navbar');
   nb.classList.toggle('scrolled', y > 2);
   nb.classList.toggle('show-title', y > 42);
-  const strip = ui.tab === 'plan' ? $('#daystrip') : null;
+  const strip = ui.tab === 'plan' ? $('#strip-wrap') : null;
   let stuck = false;
   if (strip) {
     stuck = y > 2 && strip.getBoundingClientRect().top <= nb.offsetHeight + 0.5;
@@ -298,6 +382,7 @@ function switchTab(tab) {
   ui.tab = tab;
   $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + tab));
   $$('#tabbar [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  $('#tabbar').style.setProperty('--i', TABS.findIndex(([k]) => k === tab));
   window.scrollTo(0, 0);
   if (tab === 'plan') renderPlan();
   if (tab === 'near') renderNear();
@@ -470,7 +555,7 @@ function renderPlan() {
       <p class="lt-sub">${fmtRange(t)} · ${days.length}일</p>
     </div>
     ${installCard()}
-    <div class="daystrip" id="daystrip" role="group" aria-label="날짜 선택">${strip}</div>
+    <div class="strip-wrap" id="strip-wrap"><div class="daystrip" id="daystrip" role="group" aria-label="날짜 선택">${strip}</div></div>
     <div class="section-head prominent">
       <span class="h">${ui.day === 'other' ? '기간 외 일정' : `Day ${di + 1}`}</span>
       <span class="s">${ui.day === 'other' ? '여행 기간 밖의 날짜' : fmtLongDate(ui.day)}</span>
@@ -740,9 +825,14 @@ function renderCats() {
   if (sel) sel.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 function renderSegs() {
-  const seg = (opts, v) => opts.map(([val, l]) => `<button role="radio" data-v="${val}" aria-checked="${String(val) === String(v)}">${l}</button>`).join('');
-  $('#seg-radius').innerHTML = seg([[500, '500m'], [1000, '1km'], [2000, '2km'], [5000, '5km']], ui.radius);
-  $('#seg-sort').innerHTML = seg([['rec', '추천순'], ['dist', '거리순']], ui.sort);
+  // 선택 막대(::before)는 컨테이너에 하나 — --i 가 바뀌면 현재 자리에서 미끄러져 간다
+  const seg = (el, opts, v) => {
+    el.innerHTML = opts.map(([val, l]) => `<button role="radio" data-v="${val}" aria-checked="${String(val) === String(v)}">${l}</button>`).join('');
+    el.style.setProperty('--n', opts.length);
+    el.style.setProperty('--i', Math.max(0, opts.findIndex(([val]) => String(val) === String(v))));
+  };
+  seg($('#seg-radius'), [[500, '500m'], [1000, '1km'], [2000, '2km'], [5000, '5km']], ui.radius);
+  seg($('#seg-sort'), [['rec', '추천순'], ['dist', '거리순']], ui.sort);
 }
 function renderHint() {
   const el = $('#hint');
