@@ -79,6 +79,8 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 - 🍽 현재 위치 또는 일정 장소 기준 주변 추천: 음식점·카페·디저트·술집·쇼핑·기념품·마트·관광지 (시간대에 맞는 카테고리 자동 선택)
 - 🧭 길찾기 연결: 카카오맵·네이버지도(한국), Apple 지도, Google 지도
 - 🗺 지도에서 하루 동선 + 추천 장소 보기
+- 🤖 Claude 연동: 앱에서 **Claude로 일정 만들기** → Claude가 짠 일정의 JSON 코드 블록을 **Claude 일정 붙여넣기**로 가져오기 (장소 좌표 자동 검색)
+- 🔗 링크 공유: `#import=` 링크를 열면 상대방 앱에 일정이 바로 추가됨
 - 💾 데이터는 기기에만 저장, 백업 파일로 내보내기/불러오기, 일정 텍스트 공유
 
 장소 데이터: © OpenStreetMap contributors (Overpass API, Nominatim). API 키가 필요 없습니다.
@@ -87,3 +89,15 @@ GitHub에 push하면 Actions가 자동으로 빌드해 아티팩트로 올립니
 1. GitHub 저장소 → **Settings → Pages**
 2. **Source: Deploy from a branch**, Branch: `claude/wonderful-bell-iby5l8`, Folder: `/docs` → **Save**
 3. 1~2분 뒤 `https://hng0429.github.io/Draft/` 에서 접속
+
+## Claude 프로젝트 지침으로 쓰기 (선택)
+Claude에서 **프로젝트**를 만들고 지침(Custom instructions)에 아래 내용을 넣어 두면, 그 프로젝트에서 여행 일정을 부탁할 때마다 앱에 붙여넣을 수 있는 형식으로 답해 줍니다.
+
+```
+여행 일정을 짜 달라고 하면, 일정을 보기 좋게 설명한 뒤 마지막에 '여행메이트' 앱에 가져올 수 있도록 아래 형식의 JSON 코드 블록 하나를 출력해줘.
+- date는 YYYY-MM-DD, time은 24시간제 HH:MM
+- place는 지도에서 검색되는 정확한 장소명(현지 공식 명칭), address는 가능한 한 구체적인 주소
+- lat/lon은 알고 있으면 넣고, 확실하지 않으면 생략
+- 식사·카페 일정도 포함하고, memo에는 추천 메뉴·예약·이동 팁을 짧게 적어줘
+{"tripmate":1,"name":"여행 제목","start":"YYYY-MM-DD","end":"YYYY-MM-DD","items":[{"date":"YYYY-MM-DD","time":"09:00","title":"일정 이름","place":"장소명","address":"주소","lat":0,"lon":0,"memo":"메모"}]}
+```

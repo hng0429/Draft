@@ -263,7 +263,9 @@ function mainMenu() {
   const t = trip();
   openSheet(`<h2>메뉴</h2>
     <div class="menu-list">
-      ${t ? '<button id="m-edit">✏️ 여행 이름·날짜 수정</button><button id="m-share">📤 일정 공유하기</button>' : ''}
+      <button id="m-claude">🤖 Claude로 일정 만들기</button>
+      <button id="m-paste">📥 Claude 일정 붙여넣기</button>
+      ${t ? '<button id="m-edit">✏️ 여행 이름·날짜 수정</button><button id="m-link">🔗 링크로 공유 (상대방 앱에 바로 추가)</button><button id="m-share">📤 일정 텍스트로 공유</button>' : ''}
       <button id="m-new">✈️ 새 여행 만들기</button>
       <button id="m-export">💾 백업 파일 저장</button>
       <button id="m-import">📂 백업 파일 불러오기</button>
@@ -272,7 +274,10 @@ function mainMenu() {
     if (t) {
       $('#m-edit').onclick = () => editTrip(t);
       $('#m-share').onclick = () => { closeSheet(); shareTrip(t); };
+      $('#m-link').onclick = () => { closeSheet(); shareLink(t); };
     }
+    $('#m-claude').onclick = claudeSheet;
+    $('#m-paste').onclick = pasteSheet;
     $('#m-new').onclick = () => editTrip(null);
     $('#m-export').onclick = () => { exportData(); closeSheet(); };
     $('#m-import').onclick = () => { closeSheet(); $('#import-file').click(); };
@@ -333,6 +338,7 @@ function about() {
     <div style="font-size:15px">
       <p>🗓 <b>일정</b>: 여행을 만들고 날짜별로 일정과 장소를 추가하세요. 장소를 지정하면 지도와 길찾기, 주변 추천에 사용돼요.</p>
       <p>🍽 <b>주변 추천</b>: 현재 위치나 일정 장소를 기준으로 음식점·카페·쇼핑·기념품 가게 등을 찾아드려요. 일정 시간대에 맞는 카테고리를 자동으로 골라 줘요.</p>
+      <p>🤖 <b>Claude 연동</b>: 메뉴 ⋯ → <b>Claude로 일정 만들기</b>로 Claude에게 일정을 부탁하고, 답변 끝의 코드 블록을 복사해 <b>Claude 일정 붙여넣기</b>로 가져오세요. 장소 위치는 자동으로 찾아 지도에 표시돼요.</p>
       <p>🗺 <b>지도</b>: 선택한 날의 동선과 추천 결과를 지도에서 확인하세요.</p>
       <p>📱 <b>앱처럼 쓰기</b><br>
         · iPhone/iPad (Safari): 공유 버튼 <b>⎋</b> → <b>홈 화면에 추가</b><br>
@@ -351,8 +357,14 @@ function renderPlan() {
   if (!t) {
     el.innerHTML = `<div class="empty"><div class="big">✈️</div><h2>여행을 시작해 볼까요?</h2>
       <p>여행 일정을 만들고, 일정 장소나 현재 위치 주변의 음식점·카페·쇼핑 장소를 추천받으세요.</p>
-      <button class="primary" id="new-trip">새 여행 만들기</button></div>`;
+      <div style="display:grid;gap:8px;max-width:280px;margin:0 auto">
+        <button class="primary" id="new-trip">새 여행 만들기</button>
+        <button class="ghost" id="new-claude">🤖 Claude로 일정 만들기</button>
+        <button class="ghost" id="new-paste">📥 Claude 일정 붙여넣기</button>
+      </div></div>`;
     $('#new-trip').onclick = () => editTrip(null);
+    $('#new-claude').onclick = claudeSheet;
+    $('#new-paste').onclick = pasteSheet;
     return;
   }
   const days = tripDays(t);
@@ -766,6 +778,246 @@ function renderAll() {
   switchTab(ui.tab);
 }
 
+/* ---------- Claude 연동: 프롬프트 → 붙여넣기 / 링크 가져오기 ---------- */
+const FORMAT_GUIDE = `'여행메이트' 앱에 가져올 수 있도록, 일정을 아래 형식의 JSON 코드 블록 하나로 출력해줘.
+- date는 YYYY-MM-DD, time은 24시간제 HH:MM
+- place는 지도에서 검색되는 정확한 장소명(현지 공식 명칭), address는 가능한 한 구체적인 주소
+- lat/lon은 알고 있으면 넣고, 확실하지 않으면 생략
+- 식사·카페 일정도 포함하고, memo에는 추천 메뉴·예약·이동 팁을 짧게 적어줘
+
+\`\`\`json
+{"tripmate":1,"name":"여행 제목","start":"YYYY-MM-DD","end":"YYYY-MM-DD","items":[{"date":"YYYY-MM-DD","time":"09:00","title":"일정 이름","place":"장소명","address":"주소","lat":0,"lon":0,"memo":"메모"}]}
+\`\`\``;
+
+function buildPrompt({ dest, start, end, people, style }) {
+  const lines = [`${dest ? `${dest} ` : ''}여행 일정을 짜줘.`];
+  if (start && end) lines.push(`기간: ${start} ~ ${end}`);
+  if (people) lines.push(`인원/동행: ${people}`);
+  if (style) lines.push(`원하는 스타일: ${style}`);
+  lines.push('', '먼저 일정을 보기 좋게 설명해 주고, 마지막에 ' + FORMAT_GUIDE);
+  return lines.join('\n');
+}
+const CONVERT_PROMPT = '지금까지 이야기한 여행 일정을 ' + FORMAT_GUIDE;
+
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg || '복사했어요'); return true; }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove();
+    toast(ok ? (msg || '복사했어요') : '복사에 실패했어요');
+    return ok;
+  }
+}
+
+function claudeSheet() {
+  const today = isoDate(new Date());
+  openSheet(`<h2>🤖 Claude로 일정 만들기</h2>
+    <p class="hint" style="margin-top:0">조건을 적고 <b>Claude에서 열기</b>를 누르세요. Claude가 일정을 짜 주면 마지막 코드 블록을 복사해 <b>붙여넣기</b>로 가져오면 돼요.</p>
+    <label>여행지<input id="c-dest" placeholder="예: 오사카, 제주도" maxlength="40"></label>
+    <div class="row2">
+      <label>시작일<input type="date" id="c-start" value="${today}"></label>
+      <label>종료일<input type="date" id="c-end" value="${addDays(today, 2)}"></label>
+    </div>
+    <label>인원·동행<input id="c-people" placeholder="예: 부모님과 3명, 아이 1명" maxlength="60"></label>
+    <label>원하는 스타일<textarea id="c-style" rows="2" placeholder="예: 맛집 위주, 많이 걷지 않게, 쇼핑 시간 포함"></textarea></label>
+    <div class="menu-list" style="margin-top:14px">
+      <button id="c-open" class="primary" style="justify-content:center">Claude에서 열기 ↗</button>
+      <button id="c-copy">📋 프롬프트만 복사 (Claude 앱에 직접 붙여넣기)</button>
+      <button id="c-convert">🔁 Claude와 이미 짠 일정이 있어요 → 변환 요청 복사</button>
+      <button id="c-paste">📥 Claude 답변 붙여넣어 가져오기</button>
+    </div>
+    <div class="sheet-actions"><button class="ghost" data-close>닫기</button></div>`, () => {
+    const prompt = () => buildPrompt({
+      dest: $('#c-dest').value.trim(), start: $('#c-start').value, end: $('#c-end').value,
+      people: $('#c-people').value.trim(), style: $('#c-style').value.trim(),
+    });
+    $('#c-open').onclick = async () => {
+      const p = prompt();
+      await copyText(p, '프롬프트도 복사해 두었어요');
+      window.open('https://claude.ai/new?q=' + encodeURIComponent(p), '_blank', 'noopener');
+    };
+    $('#c-copy').onclick = () => copyText(prompt(), '프롬프트를 복사했어요. Claude에 붙여넣으세요');
+    $('#c-convert').onclick = () => copyText(CONVERT_PROMPT, '복사했어요. 일정을 짠 Claude 대화에 붙여넣으세요');
+    $('#c-paste').onclick = pasteSheet;
+  });
+}
+
+function pasteSheet() {
+  openSheet(`<h2>📥 Claude 일정 가져오기</h2>
+    <p class="hint" style="margin-top:0">Claude 답변의 JSON 코드 블록(또는 답변 전체)을 복사해서 붙여넣으세요.</p>
+    <button id="p-clip" class="ghost" style="width:100%;margin-bottom:8px">📋 클립보드에서 붙여넣기</button>
+    <textarea id="p-text" rows="8" placeholder='{"tripmate":1,"name":"...","items":[...]}'></textarea>
+    <div class="sheet-actions">
+      <button class="ghost" data-close>취소</button>
+      <button class="primary" id="p-go">가져오기</button>
+    </div>`, () => {
+    $('#p-clip').onclick = async () => {
+      try { $('#p-text').value = await navigator.clipboard.readText(); }
+      catch { toast('입력란을 길게 눌러 붙여넣어 주세요'); $('#p-text').focus(); }
+    };
+    $('#p-go').onclick = () => {
+      try { previewImport(parseImport($('#p-text').value)); }
+      catch (e) { toast(e.message); }
+    };
+  });
+}
+
+/** Claude 답변/링크/백업 텍스트 → 정규화된 여행 목록 */
+function parseImport(text) {
+  if (!text || !text.trim()) throw new Error('붙여넣은 내용이 없어요');
+  let obj = null;
+  const candidates = [];
+  const fence = /```(?:json)?\s*([\s\S]*?)```/g;
+  let m;
+  while ((m = fence.exec(text))) candidates.push(m[1]);
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a >= 0 && b > a) candidates.push(text.slice(a, b + 1));
+  for (const c of candidates.reverse()) {
+    try { obj = JSON.parse(c.trim()); break; } catch { /* next */ }
+  }
+  if (!obj) throw new Error('일정 JSON을 찾지 못했어요. Claude 답변의 코드 블록을 복사해 주세요');
+  const list = Array.isArray(obj) ? obj : Array.isArray(obj.trips) ? obj.trips : [obj];
+  const trips = list.map(normalizeTrip).filter(Boolean);
+  if (!trips.length) throw new Error('가져올 일정이 없어요');
+  return trips;
+}
+const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseDate(s));
+const num = (v) => (v === '' || v == null || isNaN(+v) ? null : +v);
+function normalizeTrip(t) {
+  if (!t || typeof t !== 'object') return null;
+  const raw = Array.isArray(t.items) ? t.items : Array.isArray(t.schedule) ? t.schedule : [];
+  const items = raw.filter((x) => x && typeof x === 'object').map((x) => {
+    const p = x.place;
+    const placeName = typeof p === 'string' ? p : p && typeof p === 'object' ? p.name : x.location || '';
+    const address = String((p && typeof p === 'object' ? p.address : x.address) || '');
+    const lat = num(p && typeof p === 'object' ? p.lat : x.lat), lon = num(p && typeof p === 'object' ? p.lon : (x.lon ?? x.lng));
+    const time = String(x.time || '').trim().replace(/^(\d):/, '0$1:');
+    return {
+      date: isDate(x.date) ? x.date : '',
+      time: /^\d{2}:\d{2}$/.test(time) ? time : '',
+      title: String(x.title || x.name || placeName || '').slice(0, 80),
+      memo: String(x.memo || x.note || x.notes || '').slice(0, 1000),
+      done: !!x.done,
+      q: placeName ? { name: String(placeName).slice(0, 80), address,
+        lat: lat != null && Math.abs(lat) <= 90 && lat !== 0 ? lat : null,
+        lon: lon != null && Math.abs(lon) <= 180 && lon !== 0 ? lon : null } : null,
+    };
+  }).filter((x) => x.title);
+  const dates = items.map((x) => x.date).filter(Boolean).sort();
+  const today = isoDate(new Date());
+  let start = isDate(t.start) ? t.start : dates[0] || today;
+  let end = isDate(t.end) ? t.end : dates[dates.length - 1] || start;
+  if (end < start) [start, end] = [end, start];
+  items.forEach((x) => { if (!x.date) x.date = start; });
+  return { name: String(t.name || t.title || '새 여행').slice(0, 40), start, end, items };
+}
+
+function previewImport(trips) {
+  const total = trips.reduce((n, t) => n + t.items.length, 0);
+  const places = trips.reduce((n, t) => n + t.items.filter((x) => x.q).length, 0);
+  openSheet(`<h2>이 일정을 가져올까요?</h2>
+    <div class="menu-list">${trips.map((t) => `<div class="card" style="padding:12px">
+      <b>✈️ ${esc(t.name)}</b><br><small style="color:var(--muted)">${fmtDate(t.start)} ~ ${fmtDate(t.end)} · 일정 ${t.items.length}개</small>
+      <div style="font-size:13px;margin-top:6px;color:var(--muted)">${t.items.slice(0, 5).map((x) => `${esc(x.time || '--:--')} ${esc(x.title)}`).join('<br>')}${t.items.length > 5 ? '<br>…' : ''}</div>
+    </div>`).join('')}</div>
+    <p class="hint">장소 ${places}곳의 위치를 지도에서 확인해요${places > 3 ? ` (약 ${Math.ceil(places * 1.2)}초)` : ''}.</p>
+    <p id="imp-prog" class="hint"></p>
+    <div class="sheet-actions">
+      <button class="ghost" data-close>취소</button>
+      <button class="primary" id="imp-go">가져오기 (${total}개)</button>
+    </div>`, () => {
+    $('#imp-go').onclick = async () => {
+      $('#imp-go').disabled = true;
+      let lastId = null, missed = 0;
+      for (const t of trips) {
+        const items = await resolvePlaces(t.items, (i, n) => {
+          const el = $('#imp-prog');
+          if (el) el.innerHTML = `<b>📍 장소 위치 확인 중… ${i}/${n}</b>`;
+        });
+        missed += items.filter((x) => x._missed).length;
+        const nt = { id: uid(), name: t.name, start: t.start, end: t.end,
+          items: items.map(({ _missed, ...x }) => ({ id: uid(), ...x })) };
+        state.trips.push(nt); lastId = nt.id;
+      }
+      state.cur = lastId; ui.day = null; ui.results = []; ui.origin = 'gps';
+      save(); closeSheet(); ui.tab = 'plan'; renderAll();
+      toast(missed ? `가져왔어요. 위치를 못 찾은 장소 ${missed}곳은 '수정'에서 지정해 주세요` : '일정을 가져왔어요 🎉');
+    };
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function resolvePlaces(items, onProgress) {
+  const todo = items.filter((x) => x.q);
+  const cache = new Map();
+  let i = 0, lastCall = 0;
+  const geo = async (q) => {
+    if (!q) return null;
+    if (cache.has(q)) return cache.get(q);
+    const wait = 1100 - (Date.now() - lastCall); // Nominatim: 초당 1회
+    if (wait > 0) await sleep(wait);
+    lastCall = Date.now();
+    let r = null;
+    try { const rs = await geocode(q); if (rs[0]) r = { lat: +rs[0].lat, lon: +rs[0].lon, address: rs[0].display_name }; } catch { /* ignore */ }
+    cache.set(q, r);
+    return r;
+  };
+  const out = [];
+  for (const x of items) {
+    const { q, ...rest } = x;
+    if (!q) { out.push({ ...rest, place: null }); continue; }
+    onProgress(++i, todo.length);
+    const hint = q.lat != null && q.lon != null ? { lat: q.lat, lon: q.lon } : null;
+    let g = await geo(q.address ? `${q.name} ${q.address}` : q.name);
+    if (!g && q.address) g = await geo(q.address);
+    if (!g && q.address) g = await geo(q.name);
+    // 검색 결과가 Claude가 준 좌표와 50km 이상 떨어지면 동명이소로 보고 Claude 좌표 사용
+    if (g && hint && distM(g, hint) > 50000) g = null;
+    const pt = g || hint;
+    if (pt) out.push({ ...rest, place: { name: q.name, address: q.address || g?.address || '', lat: pt.lat, lon: pt.lon } });
+    else out.push({ ...rest, place: null, memo: [`📍 ${q.name}${q.address ? ` (${q.address})` : ''}`, rest.memo].filter(Boolean).join('\n'), _missed: true });
+  }
+  return out;
+}
+
+/* 링크 공유: #import=<base64url(JSON)> */
+function b64urlEncode(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlDecode(s) {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+function tripLink(t) {
+  const data = { tripmate: 1, name: t.name, start: t.start, end: t.end,
+    items: t.items.map((x) => ({ date: x.date, time: x.time, title: x.title, memo: x.memo || undefined,
+      ...(x.place ? { place: x.place.name, address: x.place.address || undefined, lat: +x.place.lat.toFixed(6), lon: +x.place.lon.toFixed(6) } : {}) })) };
+  return location.origin + location.pathname + '#import=' + b64urlEncode(JSON.stringify(data));
+}
+async function shareLink(t) {
+  const url = tripLink(t);
+  if (navigator.share) {
+    try { await navigator.share({ title: t.name, text: `✈️ ${t.name} 일정`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  copyText(url, '공유 링크를 복사했어요');
+}
+function checkImportHash() {
+  const h = location.hash;
+  if (!h.startsWith('#import=')) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const v = h.slice(8);
+  try {
+    let text;
+    try { text = decodeURIComponent(v); } catch { text = v; }
+    if (!text.trim().startsWith('{') && !text.trim().startsWith('[')) text = b64urlDecode(v);
+    previewImport(parseImport(text));
+  } catch { toast('링크의 일정 정보를 읽지 못했어요'); }
+}
+
 /* ---------- install (PWA) ---------- */
 let deferredPrompt = null;
 function showBanner(html, onGo) {
@@ -795,3 +1047,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 renderAll();
+checkImportHash();
+window.addEventListener('hashchange', checkImportHash);

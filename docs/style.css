@@ -236,3 +236,4 @@ label > input, label > select, label > textarea { margin-top: 4px; color: var(--
   .plan-list, #results, .panel, .daybar { max-width: 680px; margin-left: auto; margin-right: auto; }
   #results { padding-left: 0; padding-right: 0; }
 }
+.menu-list .primary { background: var(--brand); color: #fff; }
